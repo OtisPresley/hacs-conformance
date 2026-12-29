@@ -8,7 +8,7 @@ import zlib
 from pathlib import Path
 
 from hacs_conformance.cli import scan_repository
-from hacs_conformance.models import Category, Profile
+from hacs_conformance.models import Category, Profile, Severity, SuiteReport, format_github
 
 
 def _make_png(width: int, height: int, marker: bytes = b"") -> bytes:
@@ -235,6 +235,11 @@ def test_workflow_node20_action_majors_flagged(tmp_path: Path) -> None:
     rep = scan_repository(integ, category=Category.INTEGRATION, profile=Profile.HACS)
     wf007 = [f for f in rep.findings if f.rule_id == "HACS-WF-007"]
     assert len(wf007) == 5
+    assert all(f.severity == Severity.WARNING for f in wf007)
+    assert rep.passed
+    gh_out = format_github(SuiteReport(profile=Profile.HACS, repos=[rep]))
+    assert "::warning " in gh_out
+    assert "::error " not in gh_out
 
     wf.write_text(
         "steps:\n"

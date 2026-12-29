@@ -6,7 +6,7 @@ import ast
 import re
 from pathlib import Path
 
-from ..models import Category, RepoReport
+from ..models import Category, RepoReport, Severity
 from ..utils import find_integration_dir, read_text_safe, rel_path
 
 DOC_ASYNC = "https://developers.home-assistant.io/docs/asyncio_blocking_operations"
@@ -569,6 +569,7 @@ def run(repo_path: Path, category: Category, report: RepoReport) -> None:
                 "`__init__.py` implements `async_setup`/`setup` without defining `CONFIG_SCHEMA`, `PLATFORM_SCHEMA`, or `PLATFORM_SCHEMA_BASE` (hassfest `[CONFIG_SCHEMA]` warning).",
                 "Define `CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)` (or `cv.empty_config_schema(DOMAIN)`).",
                 "https://developers.home-assistant.io/docs/creating_component_code_review#config_schema",
+                severity=Severity.WARNING,
             )
         if raises_auth_failed and not has_reauth_step:
             report.add(

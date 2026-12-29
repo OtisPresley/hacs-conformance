@@ -29,11 +29,18 @@ inputs:
     description: "Check upstream HACS/HA documentation & validator repos for changes (true/false)."
     required: false
     default: "false"
+  fail_on_warnings:
+    description: "Fail the check if any non-blocking warning annotation is reported (true/false)."
+    required: false
+    default: "false"
 
 outputs:
   findings_count:
-    description: "Total number of conformance findings."
+    description: "Total number of conformance findings (errors + warnings)."
     value: ${{ steps.scan.outputs.findings_count }}
+  warnings_count:
+    description: "Total number of non-blocking warning annotations."
+    value: ${{ steps.scan.outputs.warnings_count }}
   status:
     description: "Pass/fail status ('pass', 'fail', or 'drift')."
     value: ${{ steps.scan.outputs.status }}
@@ -60,6 +67,7 @@ runs:
         INPUT_WIKI_PATH: ${{ inputs.wiki_path }}
         INPUT_CHECK_REMOTE: ${{ inputs.check_remote }}
         INPUT_CHECK_UPSTREAM_DOCS: ${{ inputs.check_upstream_docs }}
+        INPUT_FAIL_ON_WARNINGS: ${{ inputs.fail_on_warnings }}
         SCANNER_ROOT: ${{ github.action_path }}
       run: |
         set -uo pipefail
@@ -82,6 +90,9 @@ runs:
         if [[ "${INPUT_CHECK_REMOTE}" == "true" ]]; then
           args+=(--check-remote)
         fi
+        if [[ "${INPUT_FAIL_ON_WARNINGS}" == "true" ]]; then
+          args+=(--fail-on-warnings)
+        fi
         # shellcheck disable=SC2206
         paths=(${INPUT_PATH})
 
@@ -91,7 +102,9 @@ runs:
 
         if [[ -f "${report_json}" ]]; then
           count="$(python -c 'import json,sys; print(json.load(open(sys.argv[1])).get("total_findings", 0))' "${report_json}")"
+          wcount="$(python -c 'import json,sys; print(json.load(open(sys.argv[1])).get("total_warnings", 0))' "${report_json}")"
           echo "findings_count=${count}" >> "$GITHUB_OUTPUT"
+          echo "warnings_count=${wcount}" >> "$GITHUB_OUTPUT"
           if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
             python -m hacs_conformance "${paths[@]}" --category "${INPUT_CATEGORY}" --profile "${INPUT_PROFILE}" \
               ${INPUT_WIKI_PATH:+--wiki-path "${INPUT_WIKI_PATH}"} \
@@ -101,6 +114,7 @@ runs:
           rm -f "${report_json}"
         else
           echo "findings_count=0" >> "$GITHUB_OUTPUT"
+          echo "warnings_count=0" >> "$GITHUB_OUTPUT"
         fi
 
         if [[ "${rc}" -eq 0 ]]; then

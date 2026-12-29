@@ -109,6 +109,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Query live remote endpoints (e.g. next.home-assistant.io/integrations.json).",
     )
     parser.add_argument(
+        "--fail-on-warnings",
+        action="store_true",
+        help="Exit with code 1 if any non-blocking warning annotation is reported.",
+    )
+    parser.add_argument(
         "--format",
         dest="output_format",
         default="text",
@@ -211,12 +216,16 @@ def main(argv: list[str] | None = None) -> int:
     if profile == Profile.STRICT and len(suite.repos) > 1:
         check_org_strict.check_cross_repo_consistency(suite)
 
+    overall_passed = suite.passed and (not args.fail_on_warnings or suite.total_warnings == 0)
+
     if args.json_summary_file:
         args.json_summary_file.write_text(
             json.dumps(
                 {
-                    "passed": suite.passed,
+                    "passed": overall_passed,
                     "total_findings": suite.total_findings,
+                    "total_errors": suite.total_errors,
+                    "total_warnings": suite.total_warnings,
                     "repos": {r.repo_name: len(r.findings) for r in suite.repos},
                 }
             ),
@@ -237,4 +246,4 @@ def main(argv: list[str] | None = None) -> int:
     else:
         sys.stdout.write(rendered)
 
-    return 0 if suite.passed else 1
+    return 0 if overall_passed else 1

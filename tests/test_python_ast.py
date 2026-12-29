@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from hacs_conformance.cli import scan_repository
-from hacs_conformance.models import Profile
+from hacs_conformance.models import Profile, Severity
 
 
 def _setup_int(tmp_path: Path, files: dict[str, str]) -> Path:
@@ -184,7 +184,10 @@ def test_config_schema_required_with_async_setup(tmp_path: Path) -> None:
         },
     )
     rep_bad = scan_repository(repo_bad, profile=Profile.HACS)
-    assert "HACS-IQS-008" in {f.rule_id for f in rep_bad.findings}
+    iqs008 = [f for f in rep_bad.findings if f.rule_id == "HACS-IQS-008"]
+    assert len(iqs008) == 1
+    assert iqs008[0].severity == Severity.WARNING
+    assert not [f for f in rep_bad.errors if f.group == "IQS"]
 
     repo_ok = _setup_int(
         tmp_path / "with_schema",

@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from ..models import Category, RepoReport, SuiteReport
+from ..models import Category, RepoReport, Severity, SuiteReport
 from ..utils import (
     find_integration_dir,
     get_git_remote_slug,
@@ -506,6 +506,7 @@ def _check_readme_uniformity(repo_path: Path, manifest: dict[str, Any], report: 
                 f"Make all `##` headings consistently {majority_style}.",
                 DOC_REPO,
                 line=ln,
+                severity=Severity.WARNING,
             )
 
     # Internal consistency: flag duplicate H2 section titles (case-insensitive, ignoring leading emoji).
@@ -523,6 +524,7 @@ def _check_readme_uniformity(repo_path: Path, manifest: dict[str, Any], report: 
                 "Merge or rename the duplicate section heading.",
                 DOC_REPO,
                 line=ln,
+                severity=Severity.WARNING,
             )
         else:
             seen_h2[norm] = ln
@@ -548,6 +550,7 @@ def _validate_sidebar_links(wdir: Path, report: RepoReport) -> None:
                     f"Create `{target}.md` or update `_Sidebar.md`.",
                     DOC_REPO,
                     line=idx,
+                    severity=Severity.WARNING,
                 )
 
 
@@ -575,6 +578,7 @@ def _check_wiki_uniformity(
                 f"Companion Wiki `../{wdir.name}` is missing `Home.md`.",
                 "Add a `Home.md` landing page to the Wiki.",
                 DOC_REPO,
+                severity=Severity.WARNING,
             )
         _validate_sidebar_links(wdir, report)
         own_pages = sorted({m.group(2) for m in WIKI_URL_RE.finditer(r_text) if m.group(1) == repo_path.name})
@@ -587,6 +591,7 @@ def _check_wiki_uniformity(
                     f"README links to missing Wiki page `{page}` in `../{wdir.name}`.",
                     f"Create `../{wdir.name}/{page}.md` or fix the link in `README.md`.",
                     DOC_REPO,
+                    severity=Severity.WARNING,
                 )
         return
 
@@ -613,6 +618,7 @@ def _check_wiki_uniformity(
                             f"README links to missing shared Wiki page `{page}` in `../{shared_wdir.name}`.",
                             f"Create `../{shared_wdir.name}/{page}.md` or fix the link in `README.md`.",
                             DOC_REPO,
+                            severity=Severity.WARNING,
                         )
                 _validate_sidebar_links(shared_wdir, report)
 
@@ -677,6 +683,7 @@ def check_cross_repo_consistency(suite: SuiteReport) -> None:
                     f"README uses {style} `##` headings while sibling repositories mostly use {majority_style} headings.",
                     f"Align `##` heading style to {majority_style} to match sibling repositories.",
                     DOC_REPO,
+                    severity=Severity.WARNING,
                 )
 
     # 2. Cross-repo semantic H2 & H3 section naming consistency.
@@ -699,6 +706,7 @@ def check_cross_repo_consistency(suite: SuiteReport) -> None:
                         f"Rename `{heading}` to `{majority_heading}` for cross-repository consistency.",
                         DOC_REPO,
                         line=ln,
+                        severity=Severity.WARNING,
                     )
 
     # 3. Cross-repo Wiki presence & navigation file consistency (local scans only).
@@ -737,6 +745,7 @@ def check_cross_repo_consistency(suite: SuiteReport) -> None:
                         "Missing companion Wiki (or shared parent Wiki links) while sibling repositories maintain Wikis.",
                         "Add a companion Wiki repository or link to a shared parent integration Wiki in `README.md`.",
                         DOC_REPO,
+                        severity=Severity.WARNING,
                     )
 
     if len(dedicated_wikis) >= 2:
@@ -752,4 +761,5 @@ def check_cross_repo_consistency(suite: SuiteReport) -> None:
                             f"Wiki `../{wd.name}` is missing `{nav_file}` while sibling Wikis include it.",
                             f"Add `{nav_file}` to `../{wd.name}` for cross-repository Wiki consistency.",
                             DOC_REPO,
+                            severity=Severity.WARNING,
                         )

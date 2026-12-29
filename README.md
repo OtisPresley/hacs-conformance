@@ -2,7 +2,7 @@
 
 Strict, zero-bloat static conformance checker and GitHub Composite Action covering **all 6 HACS categories** (`integration`, `plugin`, `theme`, `template`, `appdaemon`, `python_script`), Home Assistant Marketplace (2026.11+), security/reviewer guidelines (`contributors.home-assistant.io/security/`), Integration Quality Scale (IQS) rules, 2024–2027 Home Assistant API deprecations, frontend XSS hygiene, and optional cross-repository uniformity.
 
-If **any** finding is detected, the command and GitHub Action **fail unconditionally** (exit code `1`). When zero findings remain, it passes (exit code `0`).
+If any **error** finding is detected, the command and GitHub Action fail (exit code `1`, `::error::` annotations). Advisory **warning** checks (such as `HACS-WF-007`, `HACS-IQS-008`, `HACS-ORG-010`, and `HACS-ORG-011`) notify developers via `::warning::` annotations and the Step Summary without failing CI (exit code `0`) unless `--fail-on-warnings` / `fail_on_warnings: "true"` is set.
 
 ## Profiles
 

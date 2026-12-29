@@ -29,6 +29,13 @@ class Profile(StrEnum):
     STRICT = "strict"
 
 
+class Severity(StrEnum):
+    """Finding severity: errors fail CI; warnings notify without failing by default."""
+
+    ERROR = "error"
+    WARNING = "warning"
+
+
 GROUP_LABELS: dict[str, str] = {
     "META": "Structure, Manifest & Metadata",
     "BRAND": "Brand Images",
@@ -46,7 +53,7 @@ GROUP_LABELS: dict[str, str] = {
 
 @dataclass(frozen=True)
 class Finding:
-    """Single conformance finding (all findings fail the check unconditionally)."""
+    """Single conformance finding (`error` fails CI; `warning` notifies non-blockingly)."""
 
     rule_id: str
     group: str
@@ -57,6 +64,7 @@ class Finding:
     message: str
     remediation: str
     doc_url: str
+    severity: Severity = Severity.ERROR
     why: str = ""
     snippet: str = ""
     fix_example: str = ""
@@ -66,6 +74,7 @@ class Finding:
         """Serialize finding to a JSON-compatible dict."""
         return {
             "rule_id": self.rule_id,
+            "severity": self.severity.value,
             "group": self.group,
             "repo": self.repo,
             "file": self.file,
@@ -113,9 +122,19 @@ class RepoReport:
     findings: list[Finding] = field(default_factory=list)
 
     @property
+    def errors(self) -> list[Finding]:
+        """Return blocking error-severity findings."""
+        return [f for f in self.findings if f.severity == Severity.ERROR]
+
+    @property
+    def warnings(self) -> list[Finding]:
+        """Return non-blocking warning-severity findings."""
+        return [f for f in self.findings if f.severity == Severity.WARNING]
+
+    @property
     def passed(self) -> bool:
-        """Return True iff zero findings were detected."""
-        return len(self.findings) == 0
+        """Return True iff zero blocking errors were detected."""
+        return len(self.errors) == 0
 
     def add(
         self,
@@ -128,6 +147,7 @@ class RepoReport:
         *,
         line: int = 1,
         col: int = 1,
+        severity: Severity = Severity.ERROR,
         why: str | None = None,
         snippet: str | None = None,
         fix_example: str | None = None,
@@ -148,6 +168,7 @@ class RepoReport:
                 message=message,
                 remediation=remediation,
                 doc_url=doc_url,
+                severity=severity,
                 why=why if why is not None else cat_why,
                 snippet=resolved_snippet,
                 fix_example=fix_example if fix_example is not None else cat_example,
@@ -178,6 +199,8 @@ class RepoReport:
             "skipped_suites": self.skipped_suites,
             "passed": self.passed,
             "total_findings": len(self.findings),
+            "error_count": len(self.errors),
+            "warning_count": len(self.warnings),
             "hacs_findings_count": len(self.hacs_findings),
             "org_findings_count": len(self.org_findings),
             "counts_by_group": dict(sorted(Counter(f.group for f in self.findings).items())),
@@ -194,12 +217,22 @@ class SuiteReport:
 
     @property
     def total_findings(self) -> int:
-        """Total findings across all scanned repositories."""
+        """Total findings (errors + warnings) across all scanned repositories."""
         return sum(len(r.findings) for r in self.repos)
 
     @property
+    def total_errors(self) -> int:
+        """Total blocking errors across all scanned repositories."""
+        return sum(len(r.errors) for r in self.repos)
+
+    @property
+    def total_warnings(self) -> int:
+        """Total non-blocking warnings across all scanned repositories."""
+        return sum(len(r.warnings) for r in self.repos)
+
+    @property
     def passed(self) -> bool:
-        """Return True iff every repository passed with zero findings."""
+        """Return True iff every repository passed with zero blocking errors."""
         return all(r.passed for r in self.repos)
 
     def to_dict(self) -> dict[str, object]:
@@ -208,6 +241,8 @@ class SuiteReport:
             "profile": self.profile.value,
             "passed": self.passed,
             "total_findings": self.total_findings,
+            "total_errors": self.total_errors,
+            "total_warnings": self.total_warnings,
             "repos": [r.to_dict() for r in self.repos],
         }
 
@@ -232,10 +267,15 @@ def format_text(suite: SuiteReport) -> str:
     """Render suite report as detailed developer-friendly plain text."""
     lines: list[str] = []
     for repo in suite.repos:
-        status = "PASS" if repo.passed else "FAIL"
+        if repo.passed and repo.warnings:
+            status = f"PASS (with {len(repo.warnings)} warning(s))"
+        elif repo.passed:
+            status = "PASS"
+        else:
+            status = "FAIL"
         lines.append(
             f"=== {repo.repo_name} ({repo.category.value}, profile={repo.profile.value}) — "
-            f"{status} ({len(repo.findings)} findings) ==="
+            f"{status} ({len(repo.errors)} errors, {len(repo.warnings)} warnings) ==="
         )
         if repo.detection_reason or repo.capabilities:
             lines.append(f"  Detected: {repo.category.value} ({repo.detection_reason or 'explicit'})")
@@ -243,7 +283,7 @@ def format_text(suite: SuiteReport) -> str:
             lines.append(f"  Active suites: {', '.join(repo.active_suites) or 'none'}")
             lines.append(f"  Skipped suites: {', '.join(repo.skipped_suites) or 'none'}")
         for f in sorted(repo.findings, key=lambda x: (x.group, x.rule_id, x.file, x.line)):
-            lines.append(f"  [{f.rule_id}] {f.file}:{f.line}")
+            lines.append(f"  [{f.severity.value.upper()}][{f.rule_id}] {f.file}:{f.line}")
             lines.append(f"    Issue: {f.message}")
             if f.snippet:
                 lines.append(f"    Code:  {f.snippet}")
@@ -259,25 +299,27 @@ def format_text(suite: SuiteReport) -> str:
     lines.append("")
     lines.append(
         f"Summary: {'PASS' if suite.passed else 'FAIL'} — "
-        f"{suite.total_findings} total finding(s) across {len(suite.repos)} repo(s)."
+        f"{suite.total_errors} error(s), {suite.total_warnings} warning(s) "
+        f"({suite.total_findings} total finding(s)) across {len(suite.repos)} repo(s)."
     )
     return "\n".join(lines) + "\n"
 
 
 def format_github(suite: SuiteReport) -> str:
-    """Render findings as GitHub Actions ::error:: annotations."""
+    """Render findings as GitHub Actions ::error:: or ::warning:: annotations."""
     lines: list[str] = []
     for repo in suite.repos:
         for f in sorted(repo.findings, key=lambda x: (x.group, x.rule_id, x.file, x.line)):
+            level = "warning" if f.severity == Severity.WARNING else "error"
             file_prop = _escape_gh_prop(f.file)
             title_prop = _escape_gh_prop(f"{f.rule_id} ({f.repo})")
             why_part = f" | Why: {f.why}" if f.why else ""
             doc_part = f" | Docs ({f.doc_title}): {f.doc_url}" if f.doc_url else ""
             msg = _escape_gh_cmd(f"{f.message}{why_part} | Fix: {f.remediation}{doc_part}")
-            lines.append(f"::error file={file_prop},line={f.line},col={f.col},title={title_prop}::{msg}")
+            lines.append(f"::{level} file={file_prop},line={f.line},col={f.col},title={title_prop}::{msg}")
     lines.append(
         f"HACS Conformance ({suite.profile.value}): "
-        f"{'PASS' if suite.passed else 'FAIL'} — {suite.total_findings} finding(s)."
+        f"{'PASS' if suite.passed else 'FAIL'} — {suite.total_errors} error(s), {suite.total_warnings} warning(s)."
     )
     return "\n".join(lines) + "\n"
 
@@ -289,23 +331,34 @@ def format_json(suite: SuiteReport) -> str:
 
 def format_markdown(suite: SuiteReport) -> str:
     """Render suite report as GitHub Flavored Markdown with collapsible developer guides."""
+    if suite.passed and suite.total_warnings:
+        overall = "⚠️ PASS (with warnings)"
+    elif suite.passed:
+        overall = "✅ PASS"
+    else:
+        overall = "❌ FAIL"
     lines: list[str] = [
         f"# HACS Conformance Report (`profile={suite.profile.value}`)",
         "",
-        f"**Overall Status:** {'✅ PASS' if suite.passed else '❌ FAIL'} — **{suite.total_findings}** total finding(s) across **{len(suite.repos)}** repository/repositories.",
+        f"**Overall Status:** {overall} — **{suite.total_errors}** error(s), **{suite.total_warnings}** warning(s) (**{suite.total_findings}** total) across **{len(suite.repos)}** repository/repositories.",
         "",
         "## Summary by Repository",
         "",
-        "| Repository | Category | Status | Total | Universal (`hacs`) | Uniformity (`strict`) | Breakdown |",
-        "| :--- | :--- | :---: | :---: | :---: | :---: | :--- |",
+        "| Repository | Category | Status | Errors | Warnings | Universal (`hacs`) | Uniformity (`strict`) | Breakdown |",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |",
     ]
     for repo in suite.repos:
-        status = "✅ PASS" if repo.passed else "❌ FAIL"
+        if repo.passed and repo.warnings:
+            status = "⚠️ PASS"
+        elif repo.passed:
+            status = "✅ PASS"
+        else:
+            status = "❌ FAIL"
         counts = Counter(f.group for f in repo.findings)
         breakdown = ", ".join(f"`{k}`: {v}" for k, v in sorted(counts.items())) or "—"
         lines.append(
             f"| `{repo.repo_name}` | `{repo.category.value}` | {status} | "
-            f"{len(repo.findings)} | {len(repo.hacs_findings)} | {len(repo.org_findings)} | {breakdown} |"
+            f"{len(repo.errors)} | {len(repo.warnings)} | {len(repo.hacs_findings)} | {len(repo.org_findings)} | {breakdown} |"
         )
 
     all_counts = Counter(f.group for r in suite.repos for f in r.findings)
@@ -347,15 +400,16 @@ def format_markdown(suite: SuiteReport) -> str:
         for grp, items in sorted(grouped.items()):
             lines.append(f"### `{grp}` — {GROUP_LABELS.get(grp, grp)} ({len(items)})")
             lines.append("")
-            lines.append("| Rule | Location | Issue | How to Fix & Docs |")
-            lines.append("| :--- | :--- | :--- | :--- |")
+            lines.append("| Rule | Severity | Location | Issue | How to Fix & Docs |")
+            lines.append("| :--- | :---: | :--- | :--- | :--- |")
             for item in items:
+                sev = "⚠️ Warning" if item.severity == Severity.WARNING else "❌ Error"
                 loc = f"`{item.file}:{item.line}`"
                 msg = item.message.replace("|", "\\|").replace("\n", " ")
                 rem = item.remediation.replace("|", "\\|").replace("\n", " ")
                 dtitle = item.doc_title or "Documentation"
                 ref = f" ([{dtitle}]({item.doc_url}))" if item.doc_url else ""
-                lines.append(f"| `{item.rule_id}` | {loc} | {msg} | {rem}{ref} |")
+                lines.append(f"| `{item.rule_id}` | {sev} | {loc} | {msg} | {rem}{ref} |")
             lines.append("")
 
             # Collapsible Developer Guide per unique triggered rule ID

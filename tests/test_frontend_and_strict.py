@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from hacs_conformance import cli
 from hacs_conformance.checks.org_strict import check_cross_repo_consistency
 from hacs_conformance.cli import scan_repository
-from hacs_conformance.models import Category, Profile, SuiteReport
+from hacs_conformance.models import Category, Profile, Severity, SuiteReport
 from hacs_conformance.upstream_sync import check_upstream_drift
 
 
@@ -211,6 +212,76 @@ def test_cross_repo_consistency_flags_outliers_and_allows_shared_style(tmp_path:
     assert any("Manual Install" in m for m in c_org10)
     assert any("Documentation" in m for m in c_org10)
     assert any("Missing companion Wiki" in m for m in c_org11)
+    assert all(f.severity == Severity.WARNING for f in c_rep.findings if f.rule_id in ("HACS-ORG-010", "HACS-ORG-011"))
+
+
+def test_cli_warnings_do_not_fail_unless_flag_set(tmp_path: Path) -> None:
+    import struct
+    import zlib
+
+    def _png(w: int, h: int) -> bytes:
+        def chunk(ctype: bytes, data: bytes) -> bytes:
+            return struct.pack(">I", len(data)) + ctype + data + struct.pack(">I", zlib.crc32(ctype + data) & 0xFFFFFFFF)
+
+        ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+        raw = b"\x00" + (b"\x00\x00\x00" * w)
+        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw * h)) + chunk(b"IEND", b"")
+
+    repo = _make_min_repo(
+        tmp_path / "warn-only",
+        "warn_only",
+        "# Warn Only\n\n## 📖 Table of Contents\n\n## Plain Heading\n",
+    )
+    (repo / "ruff.toml").write_text("", encoding="utf-8")
+    (repo / "CHANGELOG.md").write_text("## [1.0.0]\n", encoding="utf-8")
+    (repo / "LICENSE").write_text(
+        "MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy "
+        "of this software and associated documentation files (the 'Software'), to deal in the Software "
+        "without restriction, including without limitation the rights to use, copy, modify, merge, "
+        "publish, distribute, sublicense, and/or sell copies of the Software.\n",
+        encoding="utf-8",
+    )
+    (repo / "hacs.json").write_text(json.dumps({"name": "Warn Only", "homeassistant": "2024.6.0"}), encoding="utf-8")
+    (repo / "tests").mkdir()
+    brand_dir = repo / "custom_components" / "warn_only" / "brand"
+    brand_dir.mkdir(parents=True)
+    (brand_dir / "icon.png").write_bytes(_png(256, 256))
+    wf_dir = repo / ".github" / "workflows"
+    wf_dir.mkdir(parents=True)
+    (wf_dir / "ci.yaml").write_text(
+        "name: CI\non: [push]\njobs:\n  ci:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "      - uses: actions/checkout@v7\n"
+        "      - uses: hacs/action@main\n"
+        "        with:\n          category: integration\n"
+        "      - uses: home-assistant/actions/hassfest@master\n"
+        "      - run: ruff check . && pytest\n",
+        encoding="utf-8",
+    )
+    int_dir = repo / "custom_components" / "warn_only"
+    (int_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "domain": "warn_only",
+                "name": "Warn Only",
+                "version": "1.0.0",
+                "codeowners": ["@a"],
+                "documentation": "https://github.com/a/warn-only",
+                "issue_tracker": "https://github.com/a/warn-only/issues",
+                "iot_class": "local_polling",
+                "integration_type": "device",
+                "categories": ["sensors"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (int_dir / "__init__.py").write_text(
+        "async def async_setup(hass, config):\n    return True\n"
+        "async def async_setup_entry(hass, entry):\n    return True\n"
+        "async def async_unload_entry(hass, entry):\n    return True\n",
+        encoding="utf-8",
+    )
+    assert cli.main([str(repo), "--profile", "strict", "--format", "github"]) == 0
+    assert cli.main([str(repo), "--profile", "strict", "--fail-on-warnings"]) == 1
 
 
 def test_upstream_drift_missing_lockfile(tmp_path: Path) -> None:

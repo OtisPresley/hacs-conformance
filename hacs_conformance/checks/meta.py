@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from ..models import Category, RepoReport
+from ..models import Category, RepoReport, Severity
 from ..utils import (
     detect_declared_workflow_category,
     fetch_json_url,
@@ -1510,6 +1510,7 @@ def _check_workflows(repo_path: Path, category: Category, report: RepoReport) ->
                             f"Upgrade to `{action_name}@{recommended}`.",
                             "https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/",
                             line=idx,
+                            severity=Severity.WARNING,
                         )
 
     if not has_hacs:
