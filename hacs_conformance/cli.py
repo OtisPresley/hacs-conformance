@@ -208,6 +208,9 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
 
+    if profile == Profile.STRICT and len(suite.repos) > 1:
+        check_org_strict.check_cross_repo_consistency(suite)
+
     if args.json_summary_file:
         args.json_summary_file.write_text(
             json.dumps(

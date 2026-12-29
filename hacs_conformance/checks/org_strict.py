@@ -1,14 +1,15 @@
-"""Strict cross-repository uniformity checks (`--profile strict`)."""
+"""Strict internal & cross-repository consistency checks (`--profile strict`)."""
 
 from __future__ import annotations
 
 import os
 import re
 import unicodedata
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from ..models import Category, RepoReport
+from ..models import Category, RepoReport, SuiteReport
 from ..utils import (
     find_integration_dir,
     get_git_remote_slug,
@@ -22,28 +23,28 @@ DOC_REPO = "https://hacs.xyz/docs/publish/start"
 
 REQUIRED_ROOT_FILES = ("ruff.toml", "CHANGELOG.md", "LICENSE", "README.md", "hacs.json")
 
-CANONICAL_README_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("Table of Contents", re.compile(r"^##\s+📖\s+Table of Contents\s*$")),
-    ("Core Highlights", re.compile(r"^##\s+✨\s+Core Highlights\s*$")),
-    ("Installation", re.compile(r"^##\s+📦\s+Installation\s*$")),
-    ("Documentation", re.compile(r"^##\s+📘\s+Documentation\s*$")),
-    ("Troubleshooting & Support", re.compile(r"^##\s+🔧\s+Troubleshooting\s+&\s+Support\s*$")),
-    ("Community & Project Links", re.compile(r"^##\s+💬\s+Community\s+&\s+Project Links\s*$")),
-)
+# Semantic heading groups used strictly to compare naming consistency across
+# multiple repositories when 2+ repos are scanned together. Single-repo scans
+# never enforce any specific wording or emoji style.
+SEMANTIC_H2_GROUPS: dict[str, frozenset[str]] = {
+    "toc": frozenset({"table of contents", "contents"}),
+    "highlights": frozenset({"core highlights", "highlights", "key features", "features"}),
+    "requirements": frozenset({"requirements", "prerequisites"}),
+    "installation": frozenset({"installation", "install", "getting started"}),
+    "documentation": frozenset({"documentation", "documentation & wiki", "docs", "wiki"}),
+    "services": frozenset({"services", "services reference", "service reference"}),
+    "troubleshooting": frozenset({"troubleshooting", "troubleshooting & support", "support"}),
+    "community": frozenset({"community & project links", "community", "project links"}),
+}
 
-CANONICAL_WIKI_PAGES = (
-    "Home.md",
-    "Installation.md",
-    "Integration-Configuration.md",
-    "Troubleshooting.md",
-    "FAQ.md",
-    "_Sidebar.md",
-    "_Footer.md",
-)
+SEMANTIC_H3_GROUPS: dict[str, frozenset[str]] = {
+    "hacs_install": frozenset({"hacs (recommended)", "hacs", "install via hacs"}),
+    "manual_install": frozenset({"manual install", "manual installation", "manual"}),
+}
 
 VERSION_CONST_RE = re.compile(r"""^(?:INTEGRATION_VERSION|CARD_VERSION)\s*=\s*["']([^"']+)["']""", re.MULTILINE)
 CHANGELOG_VER_RE = re.compile(r"""^##\s+\[?v?(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?)\]?""", re.MULTILINE)
-SHARED_WIKI_LINK_RE = re.compile(r"https://github\.com/[^/\s]+/([^/\s]+)/wiki/([^/\s)#?]+)")
+WIKI_URL_RE = re.compile(r"https://github\.com/[^/\s]+/([^/\s]+)/wiki/([^/\s)#?]+)")
 JS_CARD_VER_RE = re.compile(r"""CARD_VERSION\s*=\s*["']([^"']+)["']""")
 BADGE_ANALYTICS_RE = re.compile(r"""query=\$\.([A-Za-z0-9_-]+)\.total""")
 BADGE_WF_RE = re.compile(r"""github\.com/([^/\s]+)/([^/\s]+)/actions/workflows/([^/\s?#)]+)""")
@@ -62,6 +63,46 @@ def _flatten_keys(obj: Any, prefix: str = "") -> set[str]:
             else:
                 keys.add(nxt)
     return keys
+
+
+def _has_leading_emoji(text: str) -> bool:
+    """Return True if heading text begins with a non-ASCII symbol/emoji."""
+    stripped = text.strip()
+    return bool(stripped) and ord(stripped[0]) >= 128
+
+
+def _strip_leading_emoji(text: str) -> str:
+    """Strip leading emoji, variation selectors, and symbol characters from a heading."""
+    idx = 0
+    s = text.strip()
+    while idx < len(s):
+        ch = s[idx]
+        if ord(ch) < 128 and (ch.isalnum() or ch in ("'", '"', "(", "[")):
+            break
+        cat = unicodedata.category(ch)
+        if ord(ch) >= 128 and cat[0] == "L":
+            break
+        idx += 1
+    return s[idx:].strip()
+
+
+def _parse_readme_headings(text: str) -> tuple[list[tuple[int, str, str]], set[str], bool]:
+    """Return (headings, valid_anchor_slugs, unclosed_fence) ignoring fenced code blocks."""
+    in_fence = False
+    headings: list[tuple[int, str, str]] = []
+    valid_slugs: set[str] = set()
+    for idx, line in enumerate(text.splitlines(), start=1):
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if re.match(r"^#{1,6}\s+", line):
+            level_str, rest = line.split(" ", 1)
+            heading_text = rest.strip()
+            headings.append((idx, level_str, heading_text))
+            valid_slugs.update(_github_heading_slugs(heading_text))
+    return headings, valid_slugs, in_fence
 
 
 def _github_heading_slugs(heading: str) -> set[str]:
@@ -85,7 +126,6 @@ def _github_heading_slugs(heading: str) -> set[str]:
         elif cat[0] in ("L", "N") or ch == "_":
             cleaned_chars.append(ch)
             cleaned_with_vs.append(ch)
-        # Drop punctuation / emoji symbols.
     slug_no_vs = "".join(cleaned_chars).replace(" ", "-")
     slug_with_vs = "".join(cleaned_with_vs).replace(" ", "-")
     slug_stripped = slug_no_vs.strip("-")
@@ -99,7 +139,7 @@ def run(
     *,
     wiki_path: Path | None = None,
 ) -> None:
-    """Run strict cross-repository uniformity checks."""
+    """Run strict internal consistency checks for a single repository."""
     int_dir, _ = find_integration_dir(repo_path) if category == Category.INTEGRATION else (None, [])
     manifest: dict[str, Any] = {}
     if int_dir:
@@ -115,7 +155,7 @@ def run(
     _check_hacs_json_minimal(repo_path, report)
     _check_readme_uniformity(repo_path, manifest, report)
     if category == Category.INTEGRATION:
-        _check_wiki_uniformity(repo_path, int_dir, wiki_path, report)
+        _check_wiki_uniformity(repo_path, wiki_path, report)
 
 
 def _check_translations_policy(repo_path: Path, int_dir: Path | None, report: RepoReport) -> None:
@@ -128,7 +168,7 @@ def _check_translations_policy(repo_path: Path, int_dir: Path | None, report: Re
             "HACS-ORG-001",
             "ORG",
             rel_path(repo_path, strings_path),
-            "Redundant `strings.json` found; standardize all HACS integrations on `translations/` only.",
+            "Redundant `strings.json` found; standardize on `translations/` only.",
             "Remove `strings.json` and maintain all English strings in `translations/en.json`.",
             DOC_STD,
         )
@@ -182,7 +222,7 @@ def _check_repo_tooling(repo_path: Path, report: RepoReport) -> None:
                 "ORG",
                 name,
                 f"Missing standardized repository root file `{name}`.",
-                f"Add `{name}` matching the organization template.",
+                f"Add `{name}` at the repository root.",
                 DOC_REPO,
             )
 
@@ -358,7 +398,7 @@ def _check_hacs_json_minimal(repo_path: Path, report: RepoReport) -> None:
 
 
 def _check_readme_uniformity(repo_path: Path, manifest: dict[str, Any], report: RepoReport) -> None:
-    """Check badge integrity, ToC anchors, fenced-code hygiene, and canonical headings."""
+    """Check badge integrity, ToC anchors, fenced-code hygiene, and internal heading consistency."""
     readme = repo_path / "README.md"
     if not readme.is_file():
         return
@@ -367,31 +407,18 @@ def _check_readme_uniformity(repo_path: Path, manifest: dict[str, Any], report: 
     domain = str(manifest.get("domain", ""))
     git_slug = get_git_remote_slug(repo_path)
 
-    # Track fenced code blocks so `# comment` inside bash/yaml fences isn't mistaken for headings.
-    in_fence = False
-    headings: list[tuple[int, str]] = []
-    valid_slugs: set[str] = set()
-    for idx, line in enumerate(lines, start=1):
-        if line.lstrip().startswith("```"):
-            in_fence = not in_fence
-            continue
-        if in_fence:
-            continue
-        if re.match(r"^#{1,6}\s+", line):
-            level_str, rest = line.split(" ", 1)
-            heading_text = rest.strip()
-            headings.append((idx, line.strip()))
-            valid_slugs.update(_github_heading_slugs(heading_text))
-            if len(level_str) == 1 and idx > 1:
-                report.add(
-                    "HACS-ORG-009",
-                    "ORG",
-                    "README.md",
-                    f"Unexpected H1 heading `{line.strip()}` outside line 1 (possible unclosed code fence).",
-                    "Close any open code fence or downgrade section heading to `##`.",
-                    DOC_REPO,
-                    line=idx,
-                )
+    headings, valid_slugs, in_fence = _parse_readme_headings(text)
+    for idx, level_str, heading_text in headings:
+        if len(level_str) == 1 and idx > 1:
+            report.add(
+                "HACS-ORG-009",
+                "ORG",
+                "README.md",
+                f"Unexpected H1 heading `# {heading_text}` outside line 1 (possible unclosed code fence).",
+                "Close any open code fence or downgrade section heading to `##`.",
+                DOC_REPO,
+                line=idx,
+            )
 
     if in_fence:
         report.add(
@@ -462,45 +489,43 @@ def _check_readme_uniformity(repo_path: Path, manifest: dict[str, Any], report: 
                         line=idx + 1,
                     )
 
-    # Canonical section heading check.
-    h2_headings = [(ln, line) for ln, line in headings if line.startswith("## ")]
-    h2_lines = [line for _, line in h2_headings]
-    h3_lines = {line for _, line in headings if line.startswith("### ")}
-    for label, pattern in CANONICAL_README_PATTERNS:
-        if not any(pattern.match(h) for h in h2_lines):
+    # Internal consistency: flag mixed emoji-prefixed and plain ASCII H2 headings within one README,
+    # without requiring any specific wording or forcing emojis when a repo uses plain headings throughout.
+    h2_headings = [(ln, heading_text) for ln, level_str, heading_text in headings if level_str == "##"]
+    emoji_h2s = [(ln, ht) for ln, ht in h2_headings if _has_leading_emoji(ht)]
+    plain_h2s = [(ln, ht) for ln, ht in h2_headings if ht and not _has_leading_emoji(ht)]
+    if emoji_h2s and plain_h2s:
+        minority = plain_h2s if len(plain_h2s) <= len(emoji_h2s) else emoji_h2s
+        majority_style = "emoji-prefixed" if len(plain_h2s) <= len(emoji_h2s) else "plain"
+        for ln, ht in minority:
             report.add(
                 "HACS-ORG-010",
                 "ORG",
                 "README.md",
-                f"README is missing canonical section heading matching `{label}` (`{pattern.pattern}`).",
-                f"Rename or add the canonical emoji-prefixed `{label}` heading.",
-                DOC_REPO,
-            )
-
-    for ln, h2 in h2_headings:
-        h2_text = h2[3:].strip()
-        if h2_text and ord(h2_text[0]) < 128:
-            report.add(
-                "HACS-ORG-010",
-                "ORG",
-                "README.md",
-                f"Section heading `{h2}` is missing a leading emoji prefix.",
-                f"Prefix `{h2}` with a matching emoji (e.g., `## 🏷️ {h2_text}`).",
+                f"Inconsistent `##` heading style in `README.md`: `## {ht}` differs from the file's majority {majority_style} style.",
+                f"Make all `##` headings consistently {majority_style}.",
                 DOC_REPO,
                 line=ln,
             )
 
-    if any(h == "## 📦 Installation" for h in h2_lines):
-        for req_h3 in ("### HACS (Recommended)", "### Manual Install"):
-            if req_h3 not in h3_lines:
-                report.add(
-                    "HACS-ORG-010",
-                    "ORG",
-                    "README.md",
-                    f"Installation section is missing canonical subheading `{req_h3}`.",
-                    f"Add or rename the subheading to exactly `{req_h3}`.",
-                    DOC_REPO,
-                )
+    # Internal consistency: flag duplicate H2 section titles (case-insensitive, ignoring leading emoji).
+    seen_h2: dict[str, int] = {}
+    for ln, ht in h2_headings:
+        norm = _strip_leading_emoji(ht).lower()
+        if not norm:
+            continue
+        if norm in seen_h2:
+            report.add(
+                "HACS-ORG-010",
+                "ORG",
+                "README.md",
+                f"Duplicate `##` section heading `## {ht}` (first defined on line {seen_h2[norm]}).",
+                "Merge or rename the duplicate section heading.",
+                DOC_REPO,
+                line=ln,
+            )
+        else:
+            seen_h2[norm] = ln
 
 
 def _validate_sidebar_links(wdir: Path, report: RepoReport) -> None:
@@ -528,67 +553,203 @@ def _validate_sidebar_links(wdir: Path, report: RepoReport) -> None:
 
 def _check_wiki_uniformity(
     repo_path: Path,
-    int_dir: Path | None,
     wiki_path: Path | None,
     report: RepoReport,
 ) -> None:
-    """Validate companion `<repo>-wiki` (or shared parent wiki) pages and sidebar links."""
+    """Validate wiki link integrity when a companion or shared parent wiki is present.
+
+    Single-repo scans never force creation of a separate Wiki repository or
+    organization-specific page names; consistency across sibling wikis is
+    checked in `check_cross_repo_consistency()`.
+    """
+    readme = repo_path / "README.md"
+    r_text = read_text_safe(readme) if readme.is_file() else ""
     wdir = wiki_path or (repo_path.parent / f"{repo_path.name}-wiki")
-    if not wdir.is_dir():
-        if wiki_path is None:
-            readme = repo_path / "README.md"
-            if readme.is_file():
-                r_text = read_text_safe(readme)
-                shared_links = [
-                    (m.group(1), m.group(2))
-                    for m in SHARED_WIKI_LINK_RE.finditer(r_text)
-                    if m.group(1) != repo_path.name
-                ]
-                if shared_links:
-                    if os.environ.get("GITHUB_ACTIONS") == "true":
-                        return
-                    parent_repos = {p for p, _ in shared_links}
-                    for parent_repo in sorted(parent_repos):
-                        shared_wdir = repo_path.parent / f"{parent_repo}-wiki"
-                        if shared_wdir.is_dir():
-                            linked_pages = sorted({pg for p, pg in shared_links if p == parent_repo})
-                            for page in linked_pages:
-                                if not (shared_wdir / f"{page}.md").is_file():
-                                    report.add(
-                                        "HACS-ORG-011",
-                                        "ORG",
-                                        "README.md",
-                                        f"README links to missing shared Wiki page `{page}` in `../{shared_wdir.name}`.",
-                                        f"Create `../{shared_wdir.name}/{page}.md` or fix the link in `README.md`.",
-                                        DOC_REPO,
-                                    )
-                            _validate_sidebar_links(shared_wdir, report)
-                            return
-        if wiki_path is None and os.environ.get("GITHUB_ACTIONS") == "true":
-            return
-        report.add(
-            "HACS-ORG-011",
-            "ORG",
-            f"../{repo_path.name}-wiki",
-            f"No companion Wiki repository found at `../{repo_path.name}-wiki`.",
-            "Initialize and maintain a dedicated Wiki repository (or link to a shared parent integration Wiki in `README.md`).",
-            DOC_REPO,
-        )
-        return
 
-    required = list(CANONICAL_WIKI_PAGES)
-    if int_dir and (int_dir / "frontend").is_dir():
-        required.append("Lovelace-Card.md")
-
-    for page in required:
-        if not (wdir / page).is_file():
+    if wdir.is_dir():
+        if not (wdir / "Home.md").is_file():
             report.add(
                 "HACS-ORG-011",
                 "ORG",
-                f"../{wdir.name}/{page}",
-                f"Companion Wiki is missing canonical page `{page}`.",
-                f"Add `{page}` following the standard Wiki template.",
+                f"../{wdir.name}/Home.md",
+                f"Companion Wiki `../{wdir.name}` is missing `Home.md`.",
+                "Add a `Home.md` landing page to the Wiki.",
                 DOC_REPO,
             )
+        _validate_sidebar_links(wdir, report)
+        own_pages = sorted({m.group(2) for m in WIKI_URL_RE.finditer(r_text) if m.group(1) == repo_path.name})
+        for page in own_pages:
+            if not (wdir / f"{page}.md").is_file():
+                report.add(
+                    "HACS-ORG-011",
+                    "ORG",
+                    "README.md",
+                    f"README links to missing Wiki page `{page}` in `../{wdir.name}`.",
+                    f"Create `../{wdir.name}/{page}.md` or fix the link in `README.md`.",
+                    DOC_REPO,
+                )
+        return
 
-    _validate_sidebar_links(wdir, report)
+    if wiki_path is None and os.environ.get("GITHUB_ACTIONS") == "true":
+        return
+
+    shared_links = [
+        (m.group(1), m.group(2))
+        for m in WIKI_URL_RE.finditer(r_text)
+        if m.group(1) != repo_path.name
+    ]
+    if shared_links:
+        parent_repos = {p for p, _ in shared_links}
+        for parent_repo in sorted(parent_repos):
+            shared_wdir = repo_path.parent / f"{parent_repo}-wiki"
+            if shared_wdir.is_dir():
+                linked_pages = sorted({pg for p, pg in shared_links if p == parent_repo})
+                for page in linked_pages:
+                    if not (shared_wdir / f"{page}.md").is_file():
+                        report.add(
+                            "HACS-ORG-011",
+                            "ORG",
+                            "README.md",
+                            f"README links to missing shared Wiki page `{page}` in `../{shared_wdir.name}`.",
+                            f"Create `../{shared_wdir.name}/{page}.md` or fix the link in `README.md`.",
+                            DOC_REPO,
+                        )
+                _validate_sidebar_links(shared_wdir, report)
+
+
+def _pick_majority(counter: Counter[str]) -> str:
+    """Return the most common value, breaking ties deterministically."""
+    return sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+
+
+def check_cross_repo_consistency(suite: SuiteReport) -> None:
+    """Compare README and Wiki conventions across 2+ scanned repositories.
+
+    Flags outliers relative to the majority convention observed across the
+    provided repositories rather than enforcing hardcoded naming or emojis.
+    """
+    if len(suite.repos) < 2:
+        return
+
+    # Collect README headings and emoji style per repo.
+    repo_styles: list[tuple[RepoReport, str]] = []
+    h2_groups: dict[str, list[tuple[RepoReport, int, str]]] = {}
+    h3_groups: dict[str, list[tuple[RepoReport, int, str]]] = {}
+
+    for report in suite.repos:
+        readme = report.repo_path / "README.md"
+        if not readme.is_file():
+            continue
+        headings, _, _ = _parse_readme_headings(read_text_safe(readme))
+        h2s = [(ln, ht) for ln, lvl, ht in headings if lvl == "##" and ht]
+        h3s = [(ln, ht) for ln, lvl, ht in headings if lvl == "###" and ht]
+
+        if len(h2s) >= 2:
+            emoji_count = sum(1 for _, ht in h2s if _has_leading_emoji(ht))
+            if emoji_count == len(h2s):
+                repo_styles.append((report, "emoji"))
+            elif emoji_count == 0:
+                repo_styles.append((report, "plain"))
+
+        for ln, ht in h2s:
+            norm = _strip_leading_emoji(ht).lower()
+            for group, aliases in SEMANTIC_H2_GROUPS.items():
+                if norm in aliases:
+                    h2_groups.setdefault(group, []).append((report, ln, f"## {ht}"))
+                    break
+
+        for ln, ht in h3s:
+            norm = _strip_leading_emoji(ht).lower()
+            for group, aliases in SEMANTIC_H3_GROUPS.items():
+                if norm in aliases:
+                    h3_groups.setdefault(group, []).append((report, ln, f"### {ht}"))
+                    break
+
+    # 1. Cross-repo H2 emoji vs plain consistency.
+    if len({style for _, style in repo_styles}) > 1:
+        majority_style = _pick_majority(Counter(style for _, style in repo_styles))
+        for report, style in repo_styles:
+            if style != majority_style:
+                report.add(
+                    "HACS-ORG-010",
+                    "ORG",
+                    "README.md",
+                    f"README uses {style} `##` headings while sibling repositories mostly use {majority_style} headings.",
+                    f"Align `##` heading style to {majority_style} to match sibling repositories.",
+                    DOC_REPO,
+                )
+
+    # 2. Cross-repo semantic H2 & H3 section naming consistency.
+    for group_map in (h2_groups, h3_groups):
+        for entries in group_map.values():
+            distinct_repos = {r.repo_name for r, _, _ in entries}
+            if len(distinct_repos) < 2:
+                continue
+            counts = Counter(heading for _, _, heading in entries)
+            if len(counts) <= 1:
+                continue
+            majority_heading = _pick_majority(counts)
+            for report, ln, heading in entries:
+                if heading != majority_heading:
+                    report.add(
+                        "HACS-ORG-010",
+                        "ORG",
+                        "README.md",
+                        f"Inconsistent section heading `{heading}` across scanned repositories (majority uses `{majority_heading}`).",
+                        f"Rename `{heading}` to `{majority_heading}` for cross-repository consistency.",
+                        DOC_REPO,
+                        line=ln,
+                    )
+
+    # 3. Cross-repo Wiki presence & navigation file consistency (local scans only).
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        return
+
+    integ_repos = [r for r in suite.repos if r.category == Category.INTEGRATION]
+    if len(integ_repos) < 2:
+        return
+
+    has_wiki_map: dict[str, bool] = {}
+    dedicated_wikis: list[tuple[RepoReport, Path]] = []
+    for report in integ_repos:
+        wdir = report.repo_path.parent / f"{report.repo_path.name}-wiki"
+        if wdir.is_dir():
+            has_wiki_map[report.repo_name] = True
+            dedicated_wikis.append((report, wdir))
+            continue
+        readme = report.repo_path / "README.md"
+        r_text = read_text_safe(readme) if readme.is_file() else ""
+        has_shared = any(
+            m.group(1) != report.repo_name and (report.repo_path.parent / f"{m.group(1)}-wiki").is_dir()
+            for m in WIKI_URL_RE.finditer(r_text)
+        )
+        has_wiki_map[report.repo_name] = has_shared
+
+    if any(has_wiki_map.values()) and not all(has_wiki_map.values()):
+        with_wiki = sum(1 for v in has_wiki_map.values() if v)
+        if with_wiki >= (len(integ_repos) / 2):
+            for report in integ_repos:
+                if not has_wiki_map[report.repo_name]:
+                    report.add(
+                        "HACS-ORG-011",
+                        "ORG",
+                        f"../{report.repo_path.name}-wiki",
+                        "Missing companion Wiki (or shared parent Wiki links) while sibling repositories maintain Wikis.",
+                        "Add a companion Wiki repository or link to a shared parent integration Wiki in `README.md`.",
+                        DOC_REPO,
+                    )
+
+    if len(dedicated_wikis) >= 2:
+        for nav_file in ("_Sidebar.md", "_Footer.md"):
+            present = sum(1 for _, wd in dedicated_wikis if (wd / nav_file).is_file())
+            if 0 < present < len(dedicated_wikis) and present >= (len(dedicated_wikis) / 2):
+                for report, wd in dedicated_wikis:
+                    if not (wd / nav_file).is_file():
+                        report.add(
+                            "HACS-ORG-011",
+                            "ORG",
+                            f"../{wd.name}/{nav_file}",
+                            f"Wiki `../{wd.name}` is missing `{nav_file}` while sibling Wikis include it.",
+                            f"Add `{nav_file}` to `../{wd.name}` for cross-repository Wiki consistency.",
+                            DOC_REPO,
+                        )

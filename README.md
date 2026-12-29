@@ -17,8 +17,8 @@ If **any** finding is detected, the command and GitHub Action **fail uncondition
   - `HACS-IQS`: `async_unload_entry`, `async_step_reauth` on `ConfigEntryAuthFailed`, `async_migrate_entry` when `VERSION > 1`, `unique_id` duplicate aborts, direct `entry.data`/`entry.options` mutations, runtime `assert`, bare `except:`.
   - `HACS-DEP`: 2024–2027 Home Assistant deprecations and removals (including the 2026.8+ single-`config_entry_id` Device Registry overhaul).
   - `HACS-FE`: Frontend JS/TS XSS checks (`innerHTML`/`insertAdjacentHTML`, inline `on*` handlers, `eval`/`new Function`, `<ha-markdown allow-svg>`), expiring `media_source` URLs, cross-repo `documentationURL`, and removed/deprecated HA frontend elements & WS commands.
-- **`--profile strict` (Cross-repo uniformity, extends `hacs`):**
-  - `HACS-ORG`: `translations/`-only policy (forbids `strings.json`), multi-locale key parity, standard root files (`ruff.toml`, `CHANGELOG.md`, tracked `tests/`), CI running `ruff check` + `pytest`, clean `.github/ISSUE_TEMPLATE/`, version sync, badge/domain/ToC-anchor integrity, canonical emoji README headings, and canonical Wiki structure.
+- **`--profile strict` (Internal & cross-repo consistency, extends `hacs`):**
+  - `HACS-ORG`: `translations/`-only policy (forbids `strings.json`), multi-locale key parity, standard root files (`ruff.toml`, `CHANGELOG.md`, tracked `tests/`), CI running `ruff check` + `pytest`, clean `.github/ISSUE_TEMPLATE/`, version sync, badge/domain/ToC-anchor integrity, internal & cross-repo README heading consistency (no hardcoded naming forced on single repos), and Wiki link/navigation consistency.
 
 ## CLI Usage
 

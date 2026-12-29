@@ -331,9 +331,9 @@ RULE_GUIDANCE: dict[str, tuple[str, str, str]] = {
         "HACS Repository Structure Standard",
     ),
     "HACS-ORG-004": (
-        "Running both read-only `ruff check .` and `pytest` across every repo catches lint and test regressions uniformly before release.",
-        "# Switch to reusable workflow: uses: OtisPresley/.github/.github/workflows/hacs-common.yaml@main",
-        "OtisPresley Common HACS CI Standard",
+        "Running both read-only `ruff check .` and `pytest` catches lint and test regressions uniformly before release.",
+        "- name: Lint with Ruff\n  run: ruff check .\n- name: Run pytest\n  run: pytest",
+        "HACS CI Standard",
     ),
     "HACS-ORG-005": (
         "Stray duplicate templates/scripts directly inside `.github/` cause confusion over which copy is active.",
@@ -361,14 +361,14 @@ RULE_GUIDANCE: dict[str, tuple[str, str, str]] = {
         "README Formatting Standard",
     ),
     "HACS-ORG-010": (
-        "Using consistent emoji-prefixed section names across all repositories gives users an identical experience across every project.",
-        "## 📖 Table of Contents\n## ✨ Core Highlights\n## 📦 Installation\n## 📘 Documentation & Wiki\n## 🔧 Troubleshooting & Support\n## 💬 Community & Project Links",
-        "OtisPresley README Section Standard",
+        "Keeping heading styles (emoji vs. plain) and like-section naming consistent within each README — and across sibling repositories when scanning 2+ repos together — gives readers a predictable experience without imposing one author's naming scheme on single-repo projects.",
+        "# Within one README: use all emoji-prefixed OR all plain `##` headings, with no duplicates.\n# Across multiple repos: align like sections (e.g., Documentation, Installation, Manual Install) to your majority style.",
+        "README Consistency Standard",
     ),
     "HACS-ORG-011": (
-        "Every integration repository should own a dedicated companion Wiki with standard pages and valid `_Sidebar.md` links, or explicitly link to a shared parent integration Wiki.",
-        "# Dedicated pages: Home.md, Installation.md, Integration-Configuration.md, Lovelace-Card.md, Troubleshooting.md, FAQ.md, _Sidebar.md, _Footer.md",
-        "OtisPresley Wiki Standard",
+        "When a companion or shared parent Wiki exists, its landing page (`Home.md`), `_Sidebar.md` links, and README Wiki links should resolve cleanly without broken pages. Multi-repo scans also flag inconsistent Wiki presence or navigation files across sibling repositories.",
+        "# Single repo: valid Home.md, _Sidebar.md links, and README Wiki links (optional if no Wiki is used).\n# Multi-repo: keep Wiki presence and _Sidebar.md/_Footer.md consistent across sibling repos.",
+        "Wiki Consistency Standard",
     ),
 }
 
@@ -424,9 +424,9 @@ GROUP_DEFAULTS: dict[str, tuple[str, str, str]] = {
         "HA Frontend Security Guide",
     ),
     "ORG": (
-        "Diverges from the cross-repository uniformity standard (translations-only, repo files, CI, README, or Wiki).",
+        "Violates internal consistency or diverges from the majority convention across scanned repositories (`translations/`-only, root tooling, CI, README, or Wiki).",
         "",
-        "OtisPresley HACS Repo Standard",
+        "HACS Repository Consistency Standard",
     ),
 }
 

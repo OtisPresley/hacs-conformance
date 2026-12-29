@@ -1,13 +1,22 @@
-"""Unit tests for frontend JS checks, strict org checks, and upstream drift helper."""
+"""Unit tests for frontend JS checks, strict consistency checks, and upstream drift helper."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
+from hacs_conformance.checks.org_strict import check_cross_repo_consistency
 from hacs_conformance.cli import scan_repository
-from hacs_conformance.models import Category, Profile
+from hacs_conformance.models import Category, Profile, SuiteReport
 from hacs_conformance.upstream_sync import check_upstream_drift
+
+
+def _make_min_repo(path: Path, domain: str, readme: str) -> Path:
+    int_dir = path / "custom_components" / domain
+    int_dir.mkdir(parents=True)
+    (int_dir / "manifest.json").write_text(json.dumps({"domain": domain, "version": "1.0.0"}), encoding="utf-8")
+    (path / "README.md").write_text(readme, encoding="utf-8")
+    return path
 
 
 def test_frontend_xss_and_safe_expressions(tmp_path: Path) -> None:
@@ -51,7 +60,7 @@ class SafeCard {
     assert not [f for f in report.findings if f.rule_id == "HACS-FE-005"]
 
 
-def test_strict_org_checks_detect_strings_badges_and_toc(tmp_path: Path, monkeypatch) -> None:
+def test_strict_org_checks_detect_strings_badges_toc_and_mixed_style(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     int_dir = tmp_path / "custom_components" / "org_demo"
     (int_dir / "translations").mkdir(parents=True)
@@ -65,7 +74,8 @@ def test_strict_org_checks_detect_strings_badges_and_toc(tmp_path: Path, monkeyp
         "[![License: MIT](https://img.shields.io/badge/nse-MIT-e0b416.svg)](LICENSE)\n"
         "[![HA installs](https://img.shields.io/badge/dynamic/json?query=$.org-demo.total)](x)\n"
         "## 📖 Table of Contents\n"
-        "- [Missing](#does-not-exist)\n",
+        "- [Missing](#does-not-exist)\n"
+        "## Plain Heading\n",
         encoding="utf-8",
     )
     (tmp_path / ".gitignore").write_text("tests/\n", encoding="utf-8")
@@ -80,107 +90,130 @@ def test_strict_org_checks_detect_strings_badges_and_toc(tmp_path: Path, monkeyp
         "HACS-ORG-008",
         "HACS-ORG-009",
         "HACS-ORG-010",
-        "HACS-ORG-011",
     ):
         assert expected in ids, f"Missing {expected}; got {sorted(ids)}"
+    # Single repo without a wiki should NOT be forced to create one.
+    assert "HACS-ORG-011" not in ids
+
+
+def test_single_repo_custom_plain_headings_and_no_wiki_passes(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    repo = _make_min_repo(
+        tmp_path / "solo-int",
+        "solo_int",
+        "# Solo Int\n\n"
+        "## Features\n\n"
+        "## Getting Started\n\n"
+        "### HACS\n\n"
+        "### Manual\n\n"
+        "## Docs\n\n"
+        "## Support\n",
+    )
+    rep = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT)
+    assert not [f for f in rep.findings if f.rule_id in ("HACS-ORG-010", "HACS-ORG-011")]
+
+
+def test_wiki_link_integrity_dedicated_and_shared(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+    # Dedicated wiki only checks Home.md, _Sidebar.md links, and README same-repo wiki links.
+    repo = _make_min_repo(
+        tmp_path / "demo-int",
+        "demo_int",
+        "# Demo\nSee [Guide](https://github.com/owner/demo-int/wiki/My-Custom-Page).\n",
+    )
+    wiki = tmp_path / "demo-int-wiki"
+    wiki.mkdir()
+    (wiki / "Home.md").write_text("# Home\n", encoding="utf-8")
+    (wiki / "My-Custom-Page.md").write_text("# Guide\n", encoding="utf-8")
+    (wiki / "_Sidebar.md").write_text("- [Guide](My-Custom-Page)\n", encoding="utf-8")
+
+    rep_ok = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT)
+    assert not [f for f in rep_ok.findings if f.rule_id == "HACS-ORG-011"]
+
+    # Missing linked page in README or _Sidebar.md triggers HACS-ORG-011.
+    (wiki / "_Sidebar.md").write_text("- [Broken](Missing-Page)\n", encoding="utf-8")
+    rep_bad_sb = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT)
+    assert "HACS-ORG-011" in {f.rule_id for f in rep_bad_sb.findings}
+
+    # Shared parent wiki link validation.
+    parent_wiki = tmp_path / "parent-int-wiki"
+    parent_wiki.mkdir()
+    (parent_wiki / "Companion-Home.md").write_text("# Companion\n", encoding="utf-8")
+    child = _make_min_repo(
+        tmp_path / "child-int",
+        "child_int",
+        "See [Overview](https://github.com/owner/parent-int/wiki/Companion-Home).\n",
+    )
+    rep_shared_ok = scan_repository(child, category=Category.INTEGRATION, profile=Profile.STRICT)
+    assert "HACS-ORG-011" not in {f.rule_id for f in rep_shared_ok.findings}
+
+    (child / "README.md").write_text(
+        "See [Missing](https://github.com/owner/parent-int/wiki/No-Such-Page).\n",
+        encoding="utf-8",
+    )
+    rep_shared_bad = scan_repository(child, category=Category.INTEGRATION, profile=Profile.STRICT)
+    org11 = [f for f in rep_shared_bad.findings if f.rule_id == "HACS-ORG-011"]
+    assert len(org11) == 1
+    assert org11[0].file == "README.md"
+
+
+def test_cross_repo_consistency_flags_outliers_and_allows_shared_style(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+    r1 = _make_min_repo(
+        tmp_path / "repo-a",
+        "repo_a",
+        "# A\n\n## Features\n\n## Installation\n\n### HACS\n\n### Manual Install\n\n## Documentation\n",
+    )
+    r2 = _make_min_repo(
+        tmp_path / "repo-b",
+        "repo_b",
+        "# B\n\n## Features\n\n## Installation\n\n### HACS\n\n### Manual Install\n\n## Documentation\n",
+    )
+    r3 = _make_min_repo(
+        tmp_path / "repo-c",
+        "repo_c",
+        "# C\n\n## ✨ Features\n\n## 📦 Installation\n\n### HACS\n\n### Manual Installation\n\n## 📘 Documentation & Wiki\n",
+    )
+    for wname in ("repo-a-wiki", "repo-b-wiki"):
+        wd = tmp_path / wname
+        wd.mkdir()
+        (wd / "Home.md").write_text("# Home\n", encoding="utf-8")
+        (wd / "_Sidebar.md").write_text("- [Home](Home)\n", encoding="utf-8")
+
+    # repos A and B match completely (plain headings, Manual Install, Documentation, wiki + _Sidebar.md).
+    suite_clean = SuiteReport(
+        profile=Profile.STRICT,
+        repos=[
+            scan_repository(r1, category=Category.INTEGRATION, profile=Profile.STRICT),
+            scan_repository(r2, category=Category.INTEGRATION, profile=Profile.STRICT),
+        ],
+    )
+    check_cross_repo_consistency(suite_clean)
+    for rep in suite_clean.repos:
+        assert not [f for f in rep.findings if f.rule_id in ("HACS-ORG-010", "HACS-ORG-011")]
+
+    # Adding outlier repo C flags its divergent emoji style, section names, and missing wiki.
+    suite_drift = SuiteReport(
+        profile=Profile.STRICT,
+        repos=[
+            scan_repository(r1, category=Category.INTEGRATION, profile=Profile.STRICT),
+            scan_repository(r2, category=Category.INTEGRATION, profile=Profile.STRICT),
+            scan_repository(r3, category=Category.INTEGRATION, profile=Profile.STRICT),
+        ],
+    )
+    check_cross_repo_consistency(suite_drift)
+    c_rep = suite_drift.repos[2]
+    c_org10 = [f.message for f in c_rep.findings if f.rule_id == "HACS-ORG-010"]
+    c_org11 = [f.message for f in c_rep.findings if f.rule_id == "HACS-ORG-011"]
+    assert any("emoji" in m for m in c_org10)
+    assert any("Manual Install" in m for m in c_org10)
+    assert any("Documentation" in m for m in c_org10)
+    assert any("Missing companion Wiki" in m for m in c_org11)
 
 
 def test_upstream_drift_missing_lockfile(tmp_path: Path) -> None:
     has_drift, diffs = check_upstream_drift(tmp_path / "missing.json")
     assert has_drift is True
     assert diffs
-
-
-def test_wiki_uniformity_local_vs_ci_and_explicit_wiki_path(tmp_path: Path, monkeypatch) -> None:
-    repo = tmp_path / "demo-int"
-    int_dir = repo / "custom_components" / "demo_int"
-    int_dir.mkdir(parents=True)
-    (int_dir / "manifest.json").write_text(json.dumps({"domain": "demo_int", "version": "1.0.0"}), encoding="utf-8")
-
-    # Local run fails when ../demo-int-wiki is missing.
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    rep_local = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT)
-    assert "HACS-ORG-011" in {f.rule_id for f in rep_local.findings}
-
-    # CI run skips missing sibling wiki when wiki_path is not provided.
-    monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    rep_ci = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT)
-    assert "HACS-ORG-011" not in {f.rule_id for f in rep_ci.findings}
-
-    # Passing an explicit wiki_path enforces canonical wiki pages even in CI.
-    wiki = tmp_path / "custom-wiki"
-    wiki.mkdir()
-    (wiki / "Home.md").write_text("# Home\n", encoding="utf-8")
-    rep_explicit = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT, wiki_path=wiki)
-    assert "HACS-ORG-011" in {f.rule_id for f in rep_explicit.findings}
-
-
-def test_shared_parent_wiki_links(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    parent_wiki = tmp_path / "parent-int-wiki"
-    parent_wiki.mkdir()
-    (parent_wiki / "Companion-Home.md").write_text("# Companion\n", encoding="utf-8")
-    (parent_wiki / "_Sidebar.md").write_text("- [Home](Companion-Home)\n", encoding="utf-8")
-
-    child = tmp_path / "child-int"
-    int_dir = child / "custom_components" / "child_int"
-    int_dir.mkdir(parents=True)
-    (int_dir / "manifest.json").write_text(json.dumps({"domain": "child_int", "version": "1.0.0"}), encoding="utf-8")
-    (child / "README.md").write_text(
-        "See [Overview](https://github.com/OtisPresley/parent-int/wiki/Companion-Home).\n",
-        encoding="utf-8",
-    )
-    rep_ok = scan_repository(child, category=Category.INTEGRATION, profile=Profile.STRICT)
-    assert "HACS-ORG-011" not in {f.rule_id for f in rep_ok.findings}
-
-    # Missing linked page triggers HACS-ORG-011 on README.md.
-    (child / "README.md").write_text(
-        "See [Missing](https://github.com/OtisPresley/parent-int/wiki/No-Such-Page).\n",
-        encoding="utf-8",
-    )
-    rep_bad = scan_repository(child, category=Category.INTEGRATION, profile=Profile.STRICT)
-    org11 = [f for f in rep_bad.findings if f.rule_id == "HACS-ORG-011"]
-    assert len(org11) == 1
-    assert org11[0].file == "README.md"
-
-
-def test_strict_canonical_readme_headings_and_install_subheadings(tmp_path: Path) -> None:
-    repo = tmp_path / "readme-int"
-    int_dir = repo / "custom_components" / "readme_int"
-    int_dir.mkdir(parents=True)
-    (int_dir / "manifest.json").write_text(json.dumps({"domain": "readme_int", "version": "1.0.0"}), encoding="utf-8")
-
-    (repo / "README.md").write_text(
-        "# Readme Int\n\n"
-        "## 📖 Table of Contents\n\n"
-        "## ✨ Core Highlights\n\n"
-        "## 📦 Installation\n\n"
-        "### HACS (Recommended)\n\n"
-        "### Manual Installation\n\n"
-        "## 📘 Documentation & Wiki\n\n"
-        "## Services\n\n"
-        "## 🔧 Troubleshooting & Support\n\n"
-        "## 💬 Community & Project Links\n",
-        encoding="utf-8",
-    )
-    rep_bad = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT)
-    org10 = [f.message for f in rep_bad.findings if f.rule_id == "HACS-ORG-010"]
-    assert any("Documentation" in m for m in org10)
-    assert any("Manual Install" in m for m in org10)
-    assert any("leading emoji prefix" in m and "## Services" in m for m in org10)
-
-    (repo / "README.md").write_text(
-        "# Readme Int\n\n"
-        "## 📖 Table of Contents\n\n"
-        "## ✨ Core Highlights\n\n"
-        "## 📦 Installation\n\n"
-        "### HACS (Recommended)\n\n"
-        "### Manual Install\n\n"
-        "## 📘 Documentation\n\n"
-        "## 🏷️ Services\n\n"
-        "## 🔧 Troubleshooting & Support\n\n"
-        "## 💬 Community & Project Links\n",
-        encoding="utf-8",
-    )
-    rep_ok = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT)
-    assert not [f for f in rep_ok.findings if f.rule_id == "HACS-ORG-010"]
