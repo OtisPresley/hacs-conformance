@@ -128,6 +128,11 @@ RULE_GUIDANCE: dict[str, tuple[str, str, str]] = {
         "- uses: home-assistant/actions/hassfest@master",
         "HACS Include Default Requirements",
     ),
+    "HACS-WF-007": (
+        "GitHub Actions runners deprecated Node.js 20; older official action majors trigger deprecation warnings and will break once Node 20 compatibility is removed.",
+        "- uses: actions/checkout@v7\n- uses: actions/setup-python@v7\n- uses: actions/github-script@v9",
+        "GitHub Actions Node.js 20 Deprecation",
+    ),
     # --- ASYNC ---
     "HACS-ASYNC-001": (
         "Blocking disk, process, sleep, or network I/O on Home Assistant's asyncio event loop stalls every integration and automation instance-wide and triggers HA blocking-call errors.",

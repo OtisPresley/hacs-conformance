@@ -217,3 +217,38 @@ def test_reusable_hacs_common_workflow_satisfies_wf_and_ci(tmp_path: Path) -> No
     assert "HACS-WF-005" not in ids
     assert "HACS-WF-006" not in ids
     assert "HACS-ORG-004" not in ids
+
+
+def test_workflow_node20_action_majors_flagged(tmp_path: Path) -> None:
+    integ = tmp_path / "node20-int"
+    _write_min_integration(integ)
+    wf = integ / ".github" / "workflows" / "ci.yaml"
+    wf.write_text(
+        "steps:\n"
+        "  - uses: actions/checkout@v4\n"
+        "  - uses: actions/setup-python@v5\n"
+        "  - uses: actions/github-script@v7\n"
+        "  - uses: actions/upload-artifact@v5\n"
+        "  - uses: actions/cache@v4\n",
+        encoding="utf-8",
+    )
+    rep = scan_repository(integ, category=Category.INTEGRATION, profile=Profile.HACS)
+    wf007 = [f for f in rep.findings if f.rule_id == "HACS-WF-007"]
+    assert len(wf007) == 5
+
+    wf.write_text(
+        "steps:\n"
+        "  - uses: actions/checkout@v5\n"
+        "  - uses: actions/checkout@v7\n"
+        "  - uses: actions/setup-python@v6\n"
+        "  - uses: actions/setup-python@v7\n"
+        "  - uses: actions/github-script@v8\n"
+        "  - uses: actions/github-script@v9\n"
+        "  - uses: actions/upload-artifact@v6\n"
+        "  - uses: actions/upload-artifact@v7\n"
+        "  - uses: actions/cache@v5\n"
+        "  - uses: actions/cache@v6\n",
+        encoding="utf-8",
+    )
+    rep_clean = scan_repository(integ, category=Category.INTEGRATION, profile=Profile.HACS)
+    assert not any(f.rule_id == "HACS-WF-007" for f in rep_clean.findings)

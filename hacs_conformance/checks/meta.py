@@ -58,6 +58,14 @@ DISCOVERY_KEYS = ("dhcp", "zeroconf", "ssdp", "bluetooth", "homekit", "mqtt", "u
 DOMAIN_RE = re.compile(r"^[a-z0-9_-]+$")
 VERSION_RE = re.compile(r"^[vV]?\d+\.\d+(?:\.\d+)?(?:(?:a|b|rc|\.dev|\.post)\d+|[-+][A-Za-z0-9.-]+)?$")
 CODEOWNER_RE = re.compile(r"^@[A-Za-z0-9-]+$")
+USES_ACTION_MAJOR_RE = re.compile(r"uses\s*:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)@v(\d+)(?:\.\d+)*\b")
+NODE24_MIN_ACTION_MAJORS: dict[str, tuple[int, str]] = {
+    "actions/checkout": (5, "v7"),
+    "actions/setup-python": (6, "v7"),
+    "actions/github-script": (8, "v9"),
+    "actions/upload-artifact": (6, "v7"),
+    "actions/cache": (5, "v6"),
+}
 PLACEHOLDER_SINGLE_QUOTE_RE = re.compile(r"'\{\w+\}'")
 REF_KEY_RE = re.compile(r"\[%key:[^%]+%\]")
 HTML_TAG_RE = re.compile(r"<[a-zA-Z/][^>]*>")
@@ -1482,6 +1490,27 @@ def _check_workflows(repo_path: Path, category: Category, report: RepoReport) ->
                         DOC_SEC_REVIEW,
                         line=idx,
                     )
+
+        # Detect legacy Node.js 20 official action majors.
+        for idx, line in enumerate(lines, start=1):
+            stripped = line.lstrip()
+            if stripped.startswith("#"):
+                continue
+            if action_match := USES_ACTION_MAJOR_RE.search(line):
+                action_name = action_match.group(1)
+                action_major = int(action_match.group(2))
+                if action_name in NODE24_MIN_ACTION_MAJORS:
+                    min_major, recommended = NODE24_MIN_ACTION_MAJORS[action_name]
+                    if action_major < min_major:
+                        report.add(
+                            "HACS-WF-007",
+                            "WF",
+                            rel_w,
+                            f"`{action_name}@v{action_major}` targets deprecated Node.js 20 (minimum Node.js 24 major is `v{min_major}`).",
+                            f"Upgrade to `{action_name}@{recommended}`.",
+                            "https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/",
+                            line=idx,
+                        )
 
     if not has_hacs:
         report.add(
