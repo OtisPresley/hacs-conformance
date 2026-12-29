@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hacs-conformance"
+version = "0.1.0"
+description = "Unified HACS, Home Assistant Marketplace, Security, IQS, Deprecation & Repo Uniformity conformance scanner and GitHub Action."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+authors = [{name = "OtisPresley"}]
+dependencies = []
+
+[project.optional-dependencies]
+yaml = ["PyYAML>=6.0"]
+dev = ["PyYAML>=6.0", "pytest>=8.0", "ruff>=0.6.0"]
+
+[project.scripts]
+hacs-conformance = "hacs_conformance.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["hacs_conformance*"]
+
+[tool.setuptools.package-data]
+hacs_conformance = ["data/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"

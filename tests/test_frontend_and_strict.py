@@ -1,0 +1,90 @@
+"""Unit tests for frontend JS checks, strict org checks, and upstream drift helper."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from hacs_conformance.cli import scan_repository
+from hacs_conformance.models import Category, Profile
+from hacs_conformance.upstream_sync import check_upstream_drift
+
+
+def test_frontend_xss_and_safe_expressions(tmp_path: Path) -> None:
+    int_dir = tmp_path / "custom_components" / "ui_demo" / "frontend"
+    int_dir.mkdir(parents=True)
+    (int_dir / "card.js").write_text(
+        """
+class DemoCard {
+  render(node, entity) {
+    const safeName = this._escapeHtml(node.name);
+    this.innerHTML = `<div id="${safeName}" onclick="doThing('${node.name}')">${entity.attributes.friendly_name}</div>`;
+    return `<ha-textfield></ha-textfield><ha-markdown allow-svg></ha-markdown>`;
+  }
+}
+""",
+        encoding="utf-8",
+    )
+    report = scan_repository(tmp_path, category=Category.INTEGRATION, profile=Profile.HACS)
+    ids = {f.rule_id for f in report.findings}
+    assert "HACS-FE-001" in ids
+    assert "HACS-FE-003" in ids
+    assert "HACS-FE-005" in ids
+    assert "HACS-FE-020" in ids
+
+
+def test_frontend_escaped_helpers_with_fallbacks_not_flagged(tmp_path: Path) -> None:
+    int_dir = tmp_path / "custom_components" / "ui_safe" / "frontend"
+    int_dir.mkdir(parents=True)
+    (int_dir / "card.js").write_text(
+        """
+class SafeCard {
+  render(c) {
+    this.innerHTML = `<input value="${this._escape(((this._draftTitle ?? c.title) || ''))}">`
+      + `<input value="${escapeHtmlText(c.title || 'Default')}">`;
+  }
+}
+""",
+        encoding="utf-8",
+    )
+    report = scan_repository(tmp_path, category=Category.INTEGRATION, profile=Profile.HACS)
+    assert not [f for f in report.findings if f.rule_id == "HACS-FE-005"]
+
+
+def test_strict_org_checks_detect_strings_badges_and_toc(tmp_path: Path) -> None:
+    int_dir = tmp_path / "custom_components" / "org_demo"
+    (int_dir / "translations").mkdir(parents=True)
+    (int_dir / "strings.json").write_text("{}", encoding="utf-8")
+    (int_dir / "translations" / "en.json").write_text(json.dumps({"a": {"b": "1", "c": "2"}}), encoding="utf-8")
+    (int_dir / "translations" / "de.json").write_text(json.dumps({"a": {"b": "1"}}), encoding="utf-8")
+    (int_dir / "manifest.json").write_text(json.dumps({"domain": "org_demo", "version": "1.2.3"}), encoding="utf-8")
+    (tmp_path / "hacs.json").write_text(json.dumps({"name": "Org Demo", "render_readme": True}), encoding="utf-8")
+    (tmp_path / "README.md").write_text(
+        "# Org Demo\n"
+        "[![License: MIT](https://img.shields.io/badge/nse-MIT-e0b416.svg)](LICENSE)\n"
+        "[![HA installs](https://img.shields.io/badge/dynamic/json?query=$.org-demo.total)](x)\n"
+        "## 📖 Table of Contents\n"
+        "- [Missing](#does-not-exist)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".gitignore").write_text("tests/\n", encoding="utf-8")
+    report = scan_repository(tmp_path, category=Category.INTEGRATION, profile=Profile.STRICT)
+    ids = {f.rule_id for f in report.findings}
+    for expected in (
+        "HACS-ORG-001",
+        "HACS-ORG-002",
+        "HACS-ORG-003",
+        "HACS-ORG-004",
+        "HACS-ORG-007",
+        "HACS-ORG-008",
+        "HACS-ORG-009",
+        "HACS-ORG-010",
+        "HACS-ORG-011",
+    ):
+        assert expected in ids, f"Missing {expected}; got {sorted(ids)}"
+
+
+def test_upstream_drift_missing_lockfile(tmp_path: Path) -> None:
+    has_drift, diffs = check_upstream_drift(tmp_path / "missing.json")
+    assert has_drift is True
+    assert diffs

@@ -1,0 +1,111 @@
+name: "HACS Conformance Check"
+description: "Unconditional HACS, Home Assistant Marketplace, Security, IQS, Deprecation & Documentation conformance checker."
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  path:
+    description: "Repository path(s) to scan (space-separated)."
+    required: false
+    default: "."
+  category:
+    description: "HACS category: auto, integration, plugin, theme, template, appdaemon, or python_script."
+    required: false
+    default: "auto"
+  profile:
+    description: "Conformance profile: 'hacs' (universal HACS/HA rules) or 'strict' (adds repo/README/Wiki uniformity)."
+    required: false
+    default: "hacs"
+  wiki_path:
+    description: "Optional path to companion Wiki repository (used with profile: strict)."
+    required: false
+    default: ""
+  check_remote:
+    description: "Check live remote endpoints such as core domain conflicts (true/false)."
+    required: false
+    default: "true"
+  check_upstream_docs:
+    description: "Check upstream HACS/HA documentation & validator repos for changes (true/false)."
+    required: false
+    default: "false"
+
+outputs:
+  findings_count:
+    description: "Total number of conformance findings."
+    value: ${{ steps.scan.outputs.findings_count }}
+  status:
+    description: "Pass/fail status ('pass', 'fail', or 'drift')."
+    value: ${{ steps.scan.outputs.status }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install optional YAML dependency
+      shell: bash
+      run: python -m pip install --quiet --disable-pip-version-check PyYAML
+
+    - name: Run HACS Conformance Scanner
+      id: scan
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_CATEGORY: ${{ inputs.category }}
+        INPUT_PROFILE: ${{ inputs.profile }}
+        INPUT_WIKI_PATH: ${{ inputs.wiki_path }}
+        INPUT_CHECK_REMOTE: ${{ inputs.check_remote }}
+        INPUT_CHECK_UPSTREAM_DOCS: ${{ inputs.check_upstream_docs }}
+        SCANNER_ROOT: ${{ github.action_path }}
+      run: |
+        set -uo pipefail
+        export PYTHONPATH="${SCANNER_ROOT}${PYTHONPATH:+:${PYTHONPATH}}"
+
+        if [[ "${INPUT_CHECK_UPSTREAM_DOCS}" == "true" ]]; then
+          python -m hacs_conformance --check-upstream-docs
+          drift_rc=$?
+          if [[ "${drift_rc}" -ne 0 ]]; then
+            echo "status=drift" >> "$GITHUB_OUTPUT"
+            echo "findings_count=0" >> "$GITHUB_OUTPUT"
+            exit "${drift_rc}"
+          fi
+        fi
+
+        args=(--category "${INPUT_CATEGORY}" --profile "${INPUT_PROFILE}" --format github)
+        if [[ -n "${INPUT_WIKI_PATH}" ]]; then
+          args+=(--wiki-path "${INPUT_WIKI_PATH}")
+        fi
+        if [[ "${INPUT_CHECK_REMOTE}" == "true" ]]; then
+          args+=(--check-remote)
+        fi
+        # shellcheck disable=SC2206
+        paths=(${INPUT_PATH})
+
+        report_json="$(mktemp)"
+        python -m hacs_conformance "${paths[@]}" "${args[@]}" --json-summary-file "${report_json}"
+        rc=$?
+
+        if [[ -f "${report_json}" ]]; then
+          count="$(python -c 'import json,sys; print(json.load(open(sys.argv[1])).get("total_findings", 0))' "${report_json}")"
+          echo "findings_count=${count}" >> "$GITHUB_OUTPUT"
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            python -m hacs_conformance "${paths[@]}" --category "${INPUT_CATEGORY}" --profile "${INPUT_PROFILE}" \
+              ${INPUT_WIKI_PATH:+--wiki-path "${INPUT_WIKI_PATH}"} \
+              $([[ "${INPUT_CHECK_REMOTE}" == "true" ]] && echo --check-remote) \
+              --format markdown >> "${GITHUB_STEP_SUMMARY}" || true
+          fi
+          rm -f "${report_json}"
+        else
+          echo "findings_count=0" >> "$GITHUB_OUTPUT"
+        fi
+
+        if [[ "${rc}" -eq 0 ]]; then
+          echo "status=pass" >> "$GITHUB_OUTPUT"
+        else
+          echo "status=fail" >> "$GITHUB_OUTPUT"
+        fi
+        exit "${rc}"
