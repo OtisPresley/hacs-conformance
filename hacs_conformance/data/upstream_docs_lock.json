@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-29T19:35:15.017140+00:00",
+  "generated_at": "2026-12-29T19:54:11.750464+00:00",
   "sources": {
     "home-assistant/contributors.home-assistant.io": {
       "branch": "main",
@@ -332,7 +332,7 @@
     },
     "home-assistant/core": {
       "branch": "dev",
-      "tree_sha": "7abd263cd59a93dbc0b451ce49345c8cd6c8b9f0",
+      "tree_sha": "1826a342f85c375373490273db1593e217501d4b",
       "truncated": false,
       "files": {
         "packages/hassfest/hassfest/__init__.py": "c8c9aa9ef39637892d29b2279c6a47ce451229da",
@@ -350,15 +350,12 @@
         "script/hassfest/bluetooth.py": "e6117162c4e59cbdf15f0b34ca87df27f670fac5",
         "script/hassfest/brand.py": "3be6f0bd4dcede40b3c548ca05b7ae8201100e54",
         "script/hassfest/cli.py": "95a5020c2497b293df5d9089109214dc10f1973f",
-        "script/hassfest/codeowners.py": "76629306c9e3d746dd244948046fbaa13d72683e",
         "script/hassfest/conditions.py": "230f4c98b33c3c00ba4f7c2eb8a4c77df4b361cb",
         "script/hassfest/config_flow.py": "64cc8ddfa925dce58b0d73ad5936b842176670eb",
         "script/hassfest/config_schema.py": "b45218a3479c7acf5e521396106134ddfe20cc7e",
-        "script/hassfest/core_files.py": "74a47ccee52ee27162e3448131dba3df64b69af2",
         "script/hassfest/dependencies.py": "5cc6b2da43781c818f51033d9631970ffedc6139",
         "script/hassfest/device_classes.py": "d8198991b0dfd667cba05f0f01b2d0516ef4e11f",
         "script/hassfest/dhcp.py": "9c7ff137e761aec76d92a2ddcd0e28ad29df765e",
-        "script/hassfest/docker.py": "953a63d93669dfdae349ffe68f906b48ed5ac9a3",
         "script/hassfest/field_visibility.py": "e3384a1ed4d0536b27669408066ea9467f449873",
         "script/hassfest/icons.py": "7ac2e980a5d7cc6f49cf392b90e16ece3b58adf6",
         "script/hassfest/integration_categories.py": "6e12434b66a2a1d746fa0391973e094a3e5d230d",
@@ -371,9 +368,7 @@
         "script/hassfest/mdi_icons.py": "418f99055e72cb80ef030cb59463669f14091e0d",
         "script/hassfest/metadata.py": "c6b1122435ce949c34d2595dd7c2502b00156f3e",
         "script/hassfest/mqtt.py": "bf42701c97c074a0a49248c9e74429b4ff05f37d",
-        "script/hassfest/mypy_config.py": "f736cfacf90639d1630698d9d599a6b30134d713",
         "script/hassfest/plugins.py": "2e065299e0eac9a2329449dc713b079ab22fe5e5",
-        "script/hassfest/quality_scale.py": "d8f48cb2b0a78854e08805893ef192f7dacb4dbf",
         "script/hassfest/quality_scale_validation/__init__.py": "126e272da566f042e21befadca50e05c28b7d226",
         "script/hassfest/quality_scale_validation/config_entry_unloading.py": "bce6d6959a03f22735b3e7611fd9813eab4dd7da",
         "script/hassfest/quality_scale_validation/config_flow.py": "076986c3da4e826b67b3fd4e45fd5019a5187f28",
@@ -386,7 +381,6 @@
         "script/hassfest/quality_scale_validation/strict_typing.py": "ee79bb5871711f23f2863adb002ba93e4098ae55",
         "script/hassfest/quality_scale_validation/test_before_setup.py": "02199b784682898770369e48e558e4ed9be92bb9",
         "script/hassfest/quality_scale_validation/unique_config_entry.py": "8f36ba19bd4850dc5bd26ae7fc54a1682d43ad8e",
-        "script/hassfest/requirements.py": "086e1e7da3b29af2a086fc728cdeb6d5302ba4d3",
         "script/hassfest/sensor.py": "be61956a60ee0597a1cc743dbbe603ba91c936c8",
         "script/hassfest/services.py": "8ec6fb99c932bcd0f663acc9764b08e5d4738193",
         "script/hassfest/ssdp.py": "d44e4b097f157cea3c96fa9a029307e90d9f45ea",

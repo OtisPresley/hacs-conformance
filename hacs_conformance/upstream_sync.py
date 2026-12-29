@@ -19,6 +19,10 @@ class UpstreamSource:
     branch: str
     prefixes: tuple[str, ...]
     suffixes: tuple[str, ...] = (".md", ".py", ".yml", ".yaml", ".json")
+    exclude_paths: tuple[str, ...] = ()
+
+
+DRIFT_ISSUE_MARKER = "<!-- hacs-conformance-upstream-drift -->"
 
 
 UPSTREAM_SOURCES: tuple[UpstreamSource, ...] = (
@@ -82,6 +86,14 @@ UPSTREAM_SOURCES: tuple[UpstreamSource, ...] = (
         branch="dev",
         prefixes=("script/hassfest/", "packages/hassfest/hassfest/"),
         suffixes=(".py",),
+        exclude_paths=(
+            "script/hassfest/quality_scale.py",
+            "script/hassfest/requirements.py",
+            "script/hassfest/codeowners.py",
+            "script/hassfest/core_files.py",
+            "script/hassfest/docker.py",
+            "script/hassfest/mypy_config.py",
+        ),
     ),
     UpstreamSource(
         repo="hacs/default",
@@ -94,6 +106,8 @@ UPSTREAM_SOURCES: tuple[UpstreamSource, ...] = (
 
 def _matches(path: str, source: UpstreamSource) -> bool:
     """Return True if a repository file path matches the tracked filter."""
+    if path in source.exclude_paths:
+        return False
     if not path.endswith(source.suffixes):
         return False
     return any(path.startswith(prefix) for prefix in source.prefixes)
@@ -161,7 +175,11 @@ def check_upstream_drift(lock_path: Path = DEFAULT_LOCK_PATH) -> tuple[bool, lis
     diffs: list[dict[str, Any]] = []
     for source in UPSTREAM_SOURCES:
         live = fetch_source_snapshot(source, token=token)
-        old_files: dict[str, str] = old_sources.get(source.repo, {}).get("files", {})
+        old_files: dict[str, str] = {
+            path: sha
+            for path, sha in old_sources.get(source.repo, {}).get("files", {}).items()
+            if path not in source.exclude_paths
+        }
         new_files: dict[str, str] = live["files"]
 
         added = sorted(set(new_files) - set(old_files))
@@ -181,8 +199,38 @@ def check_upstream_drift(lock_path: Path = DEFAULT_LOCK_PATH) -> tuple[bool, lis
     return bool(diffs), diffs
 
 
-def format_drift_report(diffs: list[dict[str, Any]]) -> str:
+def format_drift_report(diffs: list[dict[str, Any]], *, markdown: bool = False) -> str:
     """Format upstream drift output with direct GitHub raw URLs for changed files."""
+    if markdown:
+        if not diffs:
+            return "Upstream HACS/HA documentation & validator lock is **UP TO DATE** (0 changes).\n"
+        lines = [
+            DRIFT_ISSUE_MARKER,
+            "## Upstream HA/HACS Documentation & Validator Drift Detected",
+        ]
+        for diff in diffs:
+            if "error" in diff:
+                lines.append(f"\n- **ERROR**: {diff['error']}")
+                continue
+            repo = diff["repo"]
+            branch = diff["branch"]
+            lines.append(f"\n### `{repo}` (`{branch}`)")
+            for kind in ("added", "modified", "removed"):
+                for path in diff[kind]:
+                    raw_url = f"https://raw.githubusercontent.com/{repo}/{branch}/{path}"
+                    lines.append(f"- **[{kind.upper()}]** [`{path}`]({raw_url})")
+        lines.extend(
+            [
+                "",
+                "### Next Steps",
+                "- [ ] Read ONLY the listed URLs above (e.g. with a lightweight flash agent)",
+                "- [ ] Update `hacs-conformance` rules/tests if custom-integration requirements changed",
+                "- [ ] Run `python -m hacs_conformance --update-upstream-lock`",
+                "- [ ] Run `ruff check . && pytest`, commit, and push `main` + tag `v1`",
+            ]
+        )
+        return "\n".join(lines) + "\n"
+
     if not diffs:
         return "Upstream HACS/HA documentation & validator lock is UP TO DATE (0 changes).\n"
     lines = ["Upstream HACS/HA documentation & validator DRIFT DETECTED:"]

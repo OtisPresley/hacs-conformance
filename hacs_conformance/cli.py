@@ -169,7 +169,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check_upstream_docs:
         has_drift, diffs = check_upstream_drift(args.lock_file)
-        sys.stdout.write(format_drift_report(diffs))
+        rendered = format_drift_report(diffs, markdown=(args.output_format == "markdown"))
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(rendered, encoding="utf-8")
+        else:
+            sys.stdout.write(rendered)
         if has_drift:
             return 2
         if not args.paths:

@@ -31,8 +31,11 @@ python3 -m hacs_conformance /path/to/repo1 /path/to/repo2 --profile strict --for
 
 # Pre-release deterministic upstream doc & validator drift check (exit 0 = clean, 2 = upstream changed)
 python3 -m hacs_conformance --check-upstream-docs
+python3 -m hacs_conformance --check-upstream-docs --format markdown --output drift-report.md
 python3 -m hacs_conformance --update-upstream-lock
 ```
+
+> High-churn core-only `script/hassfest/` files (`quality_scale.py`, `requirements.py`, `codeowners.py`, `core_files.py`, `docker.py`, `mypy_config.py`) are excluded from drift tracking so alerts focus on custom-integration validator and doc changes. The weekly `upstream-drift.yaml` workflow automatically opens/updates (and auto-closes when synced) a single `upstream-drift` GitHub issue when drift is detected.
 
 ## GitHub Action Usage
 

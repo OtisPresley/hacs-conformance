@@ -4,9 +4,14 @@ on:
   schedule:
     - cron: "0 7 * * 1"
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "hacs_conformance/data/upstream_docs_lock.json"
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
   check-upstream-docs:
@@ -23,6 +28,113 @@ jobs:
           python-version: "3.12"
 
       - name: Check upstream HA/HACS docs and validators for drift
+        id: drift
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python -m hacs_conformance --check-upstream-docs
+        run: |
+          set +e
+          python -m hacs_conformance --check-upstream-docs --format markdown --output drift-report.md
+          rc=$?
+          set -e
+          cat drift-report.md >> "$GITHUB_STEP_SUMMARY"
+          cat drift-report.md
+          echo "exit_code=${rc}" >> "$GITHUB_OUTPUT"
+          if [ "${rc}" -ne 0 ] && [ "${rc}" -ne 2 ]; then
+            exit "${rc}"
+          fi
+
+      - name: Sync upstream drift GitHub issue
+        uses: actions/github-script@v7
+        env:
+          DRIFT_EXIT_CODE: ${{ steps.drift.outputs.exit_code }}
+        with:
+          script: |
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const MARKER = '<!-- hacs-conformance-upstream-drift -->';
+            const LABEL = 'upstream-drift';
+            const TITLE = '🔄 Upstream HA/HACS Documentation & Validator Drift Detected';
+            const FOOTER_SPLIT = '\n\n---\n_Detected by ';
+
+            const report = fs.readFileSync('drift-report.md', 'utf8').trim();
+            const runUrl = `${process.env.GITHUB_SERVER_URL}/${owner}/${repo}/actions/runs/${context.runId}`;
+
+            try {
+              await github.rest.issues.getLabel({ owner, repo, name: LABEL });
+            } catch (err) {
+              if (err.status === 404) {
+                await github.rest.issues.createLabel({
+                  owner,
+                  repo,
+                  name: LABEL,
+                  color: 'd93f0b',
+                  description: 'Upstream Home Assistant or HACS documentation/validator drift detected',
+                });
+              } else {
+                throw err;
+              }
+            }
+
+            const openIssues = await github.rest.issues.listForRepo({
+              owner,
+              repo,
+              state: 'open',
+              labels: LABEL,
+              per_page: 20,
+            });
+            const matching = openIssues.data.filter(
+              (issue) => !issue.pull_request && issue.body && issue.body.includes(MARKER)
+            );
+
+            if (process.env.DRIFT_EXIT_CODE === '2') {
+              const body = `${report}${FOOTER_SPLIT}[Upstream HA/HACS Doc Drift](${runUrl})._`;
+              if (matching.length === 0) {
+                const created = await github.rest.issues.create({
+                  owner,
+                  repo,
+                  title: TITLE,
+                  body,
+                  labels: [LABEL],
+                });
+                core.warning(
+                  `Upstream drift detected — opened issue #${created.data.number}: ${created.data.html_url}`
+                );
+              } else {
+                const existing = matching[0];
+                const prevReport = (existing.body || '').split(FOOTER_SPLIT)[0].trim();
+                await github.rest.issues.update({
+                  owner,
+                  repo,
+                  issue_number: existing.number,
+                  title: TITLE,
+                  body,
+                });
+                if (prevReport !== report) {
+                  await github.rest.issues.createComment({
+                    owner,
+                    repo,
+                    issue_number: existing.number,
+                    body: `Updated upstream drift report from [workflow run](${runUrl}):\n\n${report}`,
+                  });
+                }
+                core.warning(
+                  `Upstream drift detected — updated issue #${existing.number}: ${existing.html_url}`
+                );
+              }
+            } else {
+              for (const issue of matching) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  body: `✅ Upstream HA/HACS documentation & validator lock is now up to date (0 changes) in [workflow run](${runUrl}). Closing automatically.`,
+                });
+                await github.rest.issues.update({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  state: 'closed',
+                  state_reason: 'completed',
+                });
+              }
+            }
