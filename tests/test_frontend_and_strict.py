@@ -51,7 +51,8 @@ class SafeCard {
     assert not [f for f in report.findings if f.rule_id == "HACS-FE-005"]
 
 
-def test_strict_org_checks_detect_strings_badges_and_toc(tmp_path: Path) -> None:
+def test_strict_org_checks_detect_strings_badges_and_toc(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     int_dir = tmp_path / "custom_components" / "org_demo"
     (int_dir / "translations").mkdir(parents=True)
     (int_dir / "strings.json").write_text("{}", encoding="utf-8")
