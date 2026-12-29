@@ -398,6 +398,8 @@ def run(repo_path: Path, category: Category, report: RepoReport) -> None:
 
     has_unload_entry = False
     has_setup_entry = False
+    has_init_setup = False
+    has_config_schema = False
     has_migrate_entry = False
     config_flow_version = 1
     has_reauth_step = False
@@ -438,6 +440,36 @@ def run(repo_path: Path, category: Category, report: RepoReport) -> None:
 
         pvars = _collect_path_vars(tree)
         parsed.append((pf, rel_f, tree, pmap, imports, pvars))
+
+        if pf.name == "__init__.py":
+            for stmt in tree.body:
+                if isinstance(stmt, ast.AsyncFunctionDef) and stmt.name == "async_setup":
+                    has_init_setup = True
+                elif isinstance(stmt, ast.FunctionDef) and stmt.name == "setup":
+                    has_init_setup = True
+                elif isinstance(stmt, ast.Assign):
+                    for target in stmt.targets:
+                        if isinstance(target, ast.Name) and target.id in (
+                            "CONFIG_SCHEMA",
+                            "PLATFORM_SCHEMA",
+                            "PLATFORM_SCHEMA_BASE",
+                        ):
+                            has_config_schema = True
+                elif isinstance(stmt, ast.AnnAssign):
+                    if isinstance(stmt.target, ast.Name) and stmt.target.id in (
+                        "CONFIG_SCHEMA",
+                        "PLATFORM_SCHEMA",
+                        "PLATFORM_SCHEMA_BASE",
+                    ):
+                        has_config_schema = True
+                elif isinstance(stmt, ast.ImportFrom):
+                    for alias in stmt.names:
+                        if (alias.asname or alias.name) in (
+                            "CONFIG_SCHEMA",
+                            "PLATFORM_SCHEMA",
+                            "PLATFORM_SCHEMA_BASE",
+                        ):
+                            has_config_schema = True
 
         # Index functions for transitive async blocking analysis.
         for node in ast.walk(tree):
@@ -528,6 +560,15 @@ def run(repo_path: Path, category: Category, report: RepoReport) -> None:
                 "Integration defines `async_setup_entry` without `async_unload_entry` (Silver IQS).",
                 "Implement `async_unload_entry` calling `await hass.config_entries.async_unload_platforms(entry, PLATFORMS)`.",
                 "https://developers.home-assistant.io/docs/core/integration-quality-scale/rules/config-entry-unloading",
+            )
+        if has_init_setup and not has_config_schema:
+            report.add(
+                "HACS-IQS-008",
+                "IQS",
+                rel_path(repo_path, (int_dir or repo_path) / "__init__.py"),
+                "`__init__.py` implements `async_setup`/`setup` without defining `CONFIG_SCHEMA`, `PLATFORM_SCHEMA`, or `PLATFORM_SCHEMA_BASE` (hassfest `[CONFIG_SCHEMA]` warning).",
+                "Define `CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)` (or `cv.empty_config_schema(DOMAIN)`).",
+                "https://developers.home-assistant.io/docs/creating_component_code_review#config_schema",
             )
         if raises_auth_failed and not has_reauth_step:
             report.add(

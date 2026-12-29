@@ -252,6 +252,11 @@ RULE_GUIDANCE: dict[str, tuple[str, str, str]] = {
         "await self.async_set_unique_id(unique_id)\nself._abort_if_unique_id_configured()",
         "HA Blog — Config Flow Unique ID",
     ),
+    "HACS-IQS-008": (
+        "Home Assistant's hassfest `[CONFIG_SCHEMA]` check warns whenever `__init__.py` implements `async_setup`/`setup` without defining `CONFIG_SCHEMA`, `PLATFORM_SCHEMA`, or `PLATFORM_SCHEMA_BASE`.",
+        "from homeassistant.helpers import config_validation as cv\nCONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)",
+        "HA Integration Code Review — CONFIG_SCHEMA",
+    ),
     # --- DEP ---
     "HACS-DEP-007": (
         "`hass.http.register_static_path()` runs blocking I/O on the event loop and was removed in HA 2025.7.",

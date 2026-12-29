@@ -167,3 +167,39 @@ def test_security_isolation_and_deprecations(tmp_path: Path) -> None:
         "HACS-DEP-045",
     ):
         assert expected in ids, f"Missing {expected}; got {sorted(ids)}"
+
+
+def test_config_schema_required_with_async_setup(tmp_path: Path) -> None:
+    repo_bad = _setup_int(
+        tmp_path / "no_schema",
+        {
+            "__init__.py": (
+                "async def async_setup(hass, config):\n"
+                "    return True\n\n"
+                "async def async_setup_entry(hass, entry):\n"
+                "    return True\n\n"
+                "async def async_unload_entry(hass, entry):\n"
+                "    return True\n"
+            ),
+        },
+    )
+    rep_bad = scan_repository(repo_bad, profile=Profile.HACS)
+    assert "HACS-IQS-008" in {f.rule_id for f in rep_bad.findings}
+
+    repo_ok = _setup_int(
+        tmp_path / "with_schema",
+        {
+            "__init__.py": (
+                "from homeassistant.helpers import config_validation as cv\n"
+                "CONFIG_SCHEMA = cv.config_entry_only_config_schema('demo')\n\n"
+                "async def async_setup(hass, config):\n"
+                "    return True\n\n"
+                "async def async_setup_entry(hass, entry):\n"
+                "    return True\n\n"
+                "async def async_unload_entry(hass, entry):\n"
+                "    return True\n"
+            ),
+        },
+    )
+    rep_ok = scan_repository(repo_ok, profile=Profile.HACS)
+    assert "HACS-IQS-008" not in {f.rule_id for f in rep_ok.findings}
