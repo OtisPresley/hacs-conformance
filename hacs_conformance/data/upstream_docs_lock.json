@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-29T18:35:36.520261+00:00",
+  "generated_at": "2026-12-29T19:35:15.017140+00:00",
   "sources": {
     "home-assistant/contributors.home-assistant.io": {
       "branch": "main",
@@ -332,7 +332,7 @@
     },
     "home-assistant/core": {
       "branch": "dev",
-      "tree_sha": "80545217876f1dc7680a19cb6b67a3df26c07c2f",
+      "tree_sha": "7abd263cd59a93dbc0b451ce49345c8cd6c8b9f0",
       "truncated": false,
       "files": {
         "packages/hassfest/hassfest/__init__.py": "c8c9aa9ef39637892d29b2279c6a47ce451229da",
@@ -386,7 +386,7 @@
         "script/hassfest/quality_scale_validation/strict_typing.py": "ee79bb5871711f23f2863adb002ba93e4098ae55",
         "script/hassfest/quality_scale_validation/test_before_setup.py": "02199b784682898770369e48e558e4ed9be92bb9",
         "script/hassfest/quality_scale_validation/unique_config_entry.py": "8f36ba19bd4850dc5bd26ae7fc54a1682d43ad8e",
-        "script/hassfest/requirements.py": "359eaf33c97ce94b6c5e38489898bc2581d15c4d",
+        "script/hassfest/requirements.py": "086e1e7da3b29af2a086fc728cdeb6d5302ba4d3",
         "script/hassfest/sensor.py": "be61956a60ee0597a1cc743dbbe603ba91c936c8",
         "script/hassfest/services.py": "8ec6fb99c932bcd0f663acc9764b08e5d4738193",
         "script/hassfest/ssdp.py": "d44e4b097f157cea3c96fa9a029307e90d9f45ea",
