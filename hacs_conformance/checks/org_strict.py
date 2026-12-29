@@ -43,6 +43,7 @@ CANONICAL_WIKI_PAGES = (
 
 VERSION_CONST_RE = re.compile(r"""^(?:INTEGRATION_VERSION|CARD_VERSION)\s*=\s*["']([^"']+)["']""", re.MULTILINE)
 CHANGELOG_VER_RE = re.compile(r"""^##\s+\[?v?(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?)\]?""", re.MULTILINE)
+SHARED_WIKI_LINK_RE = re.compile(r"https://github\.com/[^/\s]+/([^/\s]+)/wiki/([^/\s)#?]+)")
 JS_CARD_VER_RE = re.compile(r"""CARD_VERSION\s*=\s*["']([^"']+)["']""")
 BADGE_ANALYTICS_RE = re.compile(r"""query=\$\.([A-Za-z0-9_-]+)\.total""")
 BADGE_WF_RE = re.compile(r"""github\.com/([^/\s]+)/([^/\s]+)/actions/workflows/([^/\s?#)]+)""")
@@ -475,15 +476,67 @@ def _check_readme_uniformity(repo_path: Path, manifest: dict[str, Any], report: 
             )
 
 
+def _validate_sidebar_links(wdir: Path, report: RepoReport) -> None:
+    """Validate relative wiki links in `_Sidebar.md`."""
+    sidebar = wdir / "_Sidebar.md"
+    if not sidebar.is_file():
+        return
+    s_text = read_text_safe(sidebar)
+    for idx, line in enumerate(s_text.splitlines(), start=1):
+        for lm in WIKI_LINK_RE.finditer(line):
+            target = lm.group(1)
+            if target.startswith(("http://", "https://")):
+                continue
+            if not (wdir / f"{target}.md").is_file() and not (wdir / target).is_file():
+                report.add(
+                    "HACS-ORG-011",
+                    "ORG",
+                    f"../{wdir.name}/_Sidebar.md",
+                    f"Wiki `_Sidebar.md` links to missing page `{target}`.",
+                    f"Create `{target}.md` or update `_Sidebar.md`.",
+                    DOC_REPO,
+                    line=idx,
+                )
+
+
 def _check_wiki_uniformity(
     repo_path: Path,
     int_dir: Path | None,
     wiki_path: Path | None,
     report: RepoReport,
 ) -> None:
-    """Validate companion `<repo>-wiki` existence, canonical pages, sidebar links, and separation."""
+    """Validate companion `<repo>-wiki` (or shared parent wiki) pages and sidebar links."""
     wdir = wiki_path or (repo_path.parent / f"{repo_path.name}-wiki")
     if not wdir.is_dir():
+        if wiki_path is None:
+            readme = repo_path / "README.md"
+            if readme.is_file():
+                r_text = read_text_safe(readme)
+                shared_links = [
+                    (m.group(1), m.group(2))
+                    for m in SHARED_WIKI_LINK_RE.finditer(r_text)
+                    if m.group(1) != repo_path.name
+                ]
+                if shared_links:
+                    if os.environ.get("GITHUB_ACTIONS") == "true":
+                        return
+                    parent_repos = {p for p, _ in shared_links}
+                    for parent_repo in sorted(parent_repos):
+                        shared_wdir = repo_path.parent / f"{parent_repo}-wiki"
+                        if shared_wdir.is_dir():
+                            linked_pages = sorted({pg for p, pg in shared_links if p == parent_repo})
+                            for page in linked_pages:
+                                if not (shared_wdir / f"{page}.md").is_file():
+                                    report.add(
+                                        "HACS-ORG-011",
+                                        "ORG",
+                                        "README.md",
+                                        f"README links to missing shared Wiki page `{page}` in `../{shared_wdir.name}`.",
+                                        f"Create `../{shared_wdir.name}/{page}.md` or fix the link in `README.md`.",
+                                        DOC_REPO,
+                                    )
+                            _validate_sidebar_links(shared_wdir, report)
+                            return
         if wiki_path is None and os.environ.get("GITHUB_ACTIONS") == "true":
             return
         report.add(
@@ -491,7 +544,7 @@ def _check_wiki_uniformity(
             "ORG",
             f"../{repo_path.name}-wiki",
             f"No companion Wiki repository found at `../{repo_path.name}-wiki`.",
-            "Initialize and maintain a dedicated Wiki repository with canonical pages (`Home.md`, `Installation.md`, `Integration-Configuration.md`, `Lovelace-Card.md`, `Troubleshooting.md`, `FAQ.md`, `_Sidebar.md`, `_Footer.md`).",
+            "Initialize and maintain a dedicated Wiki repository (or link to a shared parent integration Wiki in `README.md`).",
             DOC_REPO,
         )
         return
@@ -511,33 +564,4 @@ def _check_wiki_uniformity(
                 DOC_REPO,
             )
 
-    sidebar = wdir / "_Sidebar.md"
-    if sidebar.is_file():
-        s_text = read_text_safe(sidebar)
-        for idx, line in enumerate(s_text.splitlines(), start=1):
-            for lm in WIKI_LINK_RE.finditer(line):
-                target = lm.group(1)
-                if target.startswith(("http://", "https://")):
-                    continue
-                if not (wdir / f"{target}.md").is_file() and not (wdir / target).is_file():
-                    report.add(
-                        "HACS-ORG-011",
-                        "ORG",
-                        f"../{wdir.name}/_Sidebar.md",
-                        f"Wiki `_Sidebar.md` links to missing page `{target}`.",
-                        f"Create `{target}.md` or update `_Sidebar.md`.",
-                        DOC_REPO,
-                        line=idx,
-                    )
-
-    # Flag mixed multi-integration Wiki pages (e.g. `Network-Manager-*.md` inside switch-manager wiki).
-    for page_path in sorted(wdir.glob("*.md")):
-        if page_path.name.startswith("Network-Manager-") and "network-manager" not in repo_path.name.lower():
-            report.add(
-                "HACS-ORG-011",
-                "ORG",
-                f"../{wdir.name}/{page_path.name}",
-                f"Wiki hosts unrelated integration page `{page_path.name}`.",
-                "Move companion integration documentation into its own dedicated Wiki repository.",
-                DOC_REPO,
-            )
+    _validate_sidebar_links(wdir, report)

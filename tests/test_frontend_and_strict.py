@@ -113,3 +113,32 @@ def test_wiki_uniformity_local_vs_ci_and_explicit_wiki_path(tmp_path: Path, monk
     (wiki / "Home.md").write_text("# Home\n", encoding="utf-8")
     rep_explicit = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT, wiki_path=wiki)
     assert "HACS-ORG-011" in {f.rule_id for f in rep_explicit.findings}
+
+
+def test_shared_parent_wiki_links(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    parent_wiki = tmp_path / "parent-int-wiki"
+    parent_wiki.mkdir()
+    (parent_wiki / "Companion-Home.md").write_text("# Companion\n", encoding="utf-8")
+    (parent_wiki / "_Sidebar.md").write_text("- [Home](Companion-Home)\n", encoding="utf-8")
+
+    child = tmp_path / "child-int"
+    int_dir = child / "custom_components" / "child_int"
+    int_dir.mkdir(parents=True)
+    (int_dir / "manifest.json").write_text(json.dumps({"domain": "child_int", "version": "1.0.0"}), encoding="utf-8")
+    (child / "README.md").write_text(
+        "See [Overview](https://github.com/OtisPresley/parent-int/wiki/Companion-Home).\n",
+        encoding="utf-8",
+    )
+    rep_ok = scan_repository(child, category=Category.INTEGRATION, profile=Profile.STRICT)
+    assert "HACS-ORG-011" not in {f.rule_id for f in rep_ok.findings}
+
+    # Missing linked page triggers HACS-ORG-011 on README.md.
+    (child / "README.md").write_text(
+        "See [Missing](https://github.com/OtisPresley/parent-int/wiki/No-Such-Page).\n",
+        encoding="utf-8",
+    )
+    rep_bad = scan_repository(child, category=Category.INTEGRATION, profile=Profile.STRICT)
+    org11 = [f for f in rep_bad.findings if f.rule_id == "HACS-ORG-011"]
+    assert len(org11) == 1
+    assert org11[0].file == "README.md"

@@ -361,8 +361,8 @@ RULE_GUIDANCE: dict[str, tuple[str, str, str]] = {
         "OtisPresley README Section Standard",
     ),
     "HACS-ORG-011": (
-        "Every integration repository should own a dedicated companion Wiki with standard pages and valid `_Sidebar.md` links (no mixed multi-integration Wikis).",
-        "# Standard pages: Home.md, Installation.md, Integration-Configuration.md, Lovelace-Card.md, Troubleshooting.md, FAQ.md, _Sidebar.md, _Footer.md",
+        "Every integration repository should own a dedicated companion Wiki with standard pages and valid `_Sidebar.md` links, or explicitly link to a shared parent integration Wiki.",
+        "# Dedicated pages: Home.md, Installation.md, Integration-Configuration.md, Lovelace-Card.md, Troubleshooting.md, FAQ.md, _Sidebar.md, _Footer.md",
         "OtisPresley Wiki Standard",
     ),
 }
