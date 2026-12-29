@@ -88,3 +88,27 @@ def test_upstream_drift_missing_lockfile(tmp_path: Path) -> None:
     has_drift, diffs = check_upstream_drift(tmp_path / "missing.json")
     assert has_drift is True
     assert diffs
+
+
+def test_wiki_uniformity_local_vs_ci_and_explicit_wiki_path(tmp_path: Path, monkeypatch) -> None:
+    repo = tmp_path / "demo-int"
+    int_dir = repo / "custom_components" / "demo_int"
+    int_dir.mkdir(parents=True)
+    (int_dir / "manifest.json").write_text(json.dumps({"domain": "demo_int", "version": "1.0.0"}), encoding="utf-8")
+
+    # Local run fails when ../demo-int-wiki is missing.
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    rep_local = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT)
+    assert "HACS-ORG-011" in {f.rule_id for f in rep_local.findings}
+
+    # CI run skips missing sibling wiki when wiki_path is not provided.
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    rep_ci = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT)
+    assert "HACS-ORG-011" not in {f.rule_id for f in rep_ci.findings}
+
+    # Passing an explicit wiki_path enforces canonical wiki pages even in CI.
+    wiki = tmp_path / "custom-wiki"
+    wiki.mkdir()
+    (wiki / "Home.md").write_text("# Home\n", encoding="utf-8")
+    rep_explicit = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT, wiki_path=wiki)
+    assert "HACS-ORG-011" in {f.rule_id for f in rep_explicit.findings}

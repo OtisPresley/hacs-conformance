@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 from pathlib import Path
@@ -213,6 +214,11 @@ def _check_repo_tooling(repo_path: Path, report: RepoReport) -> None:
 def _check_ci_workflow(repo_path: Path, report: RepoReport) -> None:
     """Ensure `ci.yaml` runs both read-only `ruff check` and `pytest`."""
     wf_dir = repo_path / ".github" / "workflows"
+    if wf_dir.is_dir():
+        for wf in sorted(list(wf_dir.glob("*.yaml")) + list(wf_dir.glob("*.yml"))):
+            wf_text = read_text_safe(wf)
+            if "hacs-common.yaml@" in wf_text and not re.search(r"run_pytest\s*:\s*false\b", wf_text):
+                return
     ci_path = next(
         (wf_dir / name for name in ("ci.yaml", "ci.yml") if (wf_dir / name).is_file()),
         None,
@@ -478,6 +484,8 @@ def _check_wiki_uniformity(
     """Validate companion `<repo>-wiki` existence, canonical pages, sidebar links, and separation."""
     wdir = wiki_path or (repo_path.parent / f"{repo_path.name}-wiki")
     if not wdir.is_dir():
+        if wiki_path is None and os.environ.get("GITHUB_ACTIONS") == "true":
+            return
         report.add(
             "HACS-ORG-011",
             "ORG",

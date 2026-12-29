@@ -1409,6 +1409,10 @@ def _check_workflows(repo_path: Path, category: Category, report: RepoReport) ->
         text = read_text_safe(wf)
         lines = text.splitlines()
 
+        if "hacs-common.yaml@" in text:
+            has_hacs = True
+            has_hassfest = True
+
         if "hacs/action" in text:
             has_hacs = True
             # Detect forbidden `ignore:` input passed to hacs/action.

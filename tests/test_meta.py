@@ -194,3 +194,26 @@ def test_multisignal_plugin_detection_and_mismatch(tmp_path: Path) -> None:
     assert "HACS-META-003" in {f.rule_id for f in rep.findings}
     assert "python_ast" in rep.active_suites
     assert "frontend_js (no frontend JS/TS)" in rep.skipped_suites
+
+
+def test_reusable_hacs_common_workflow_satisfies_wf_and_ci(tmp_path: Path) -> None:
+    integ = tmp_path / "common-int"
+    _write_min_integration(integ)
+    wf_dir = integ / ".github" / "workflows"
+    for existing in wf_dir.glob("*.yaml"):
+        existing.unlink()
+    (wf_dir / "ci.yaml").write_text(
+        "name: HACS Common Checks\n"
+        "on: [push]\n"
+        "jobs:\n"
+        "  checks:\n"
+        "    uses: OtisPresley/.github/.github/workflows/hacs-common.yaml@main\n"
+        "    with:\n"
+        "      profile: strict\n",
+        encoding="utf-8",
+    )
+    rep = scan_repository(integ, category=Category.INTEGRATION, profile=Profile.STRICT)
+    ids = {f.rule_id for f in rep.findings}
+    assert "HACS-WF-005" not in ids
+    assert "HACS-WF-006" not in ids
+    assert "HACS-ORG-004" not in ids
