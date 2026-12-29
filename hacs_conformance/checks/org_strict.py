@@ -26,8 +26,8 @@ CANONICAL_README_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Table of Contents", re.compile(r"^##\s+📖\s+Table of Contents\s*$")),
     ("Core Highlights", re.compile(r"^##\s+✨\s+Core Highlights\s*$")),
     ("Installation", re.compile(r"^##\s+📦\s+Installation\s*$")),
-    ("Documentation", re.compile(r"^##\s+📘\s+Documentation(?:\s+&\s+Wiki)?\s*$")),
-    ("Troubleshooting", re.compile(r"^##\s+🔧\s+Troubleshooting(?:\s+&\s+Support)?\s*$")),
+    ("Documentation", re.compile(r"^##\s+📘\s+Documentation\s*$")),
+    ("Troubleshooting & Support", re.compile(r"^##\s+🔧\s+Troubleshooting\s+&\s+Support\s*$")),
     ("Community & Project Links", re.compile(r"^##\s+💬\s+Community\s+&\s+Project Links\s*$")),
 )
 
@@ -463,7 +463,9 @@ def _check_readme_uniformity(repo_path: Path, manifest: dict[str, Any], report: 
                     )
 
     # Canonical section heading check.
-    h2_lines = [line for _, line in headings if line.startswith("## ")]
+    h2_headings = [(ln, line) for ln, line in headings if line.startswith("## ")]
+    h2_lines = [line for _, line in h2_headings]
+    h3_lines = {line for _, line in headings if line.startswith("### ")}
     for label, pattern in CANONICAL_README_PATTERNS:
         if not any(pattern.match(h) for h in h2_lines):
             report.add(
@@ -474,6 +476,31 @@ def _check_readme_uniformity(repo_path: Path, manifest: dict[str, Any], report: 
                 f"Rename or add the canonical emoji-prefixed `{label}` heading.",
                 DOC_REPO,
             )
+
+    for ln, h2 in h2_headings:
+        h2_text = h2[3:].strip()
+        if h2_text and ord(h2_text[0]) < 128:
+            report.add(
+                "HACS-ORG-010",
+                "ORG",
+                "README.md",
+                f"Section heading `{h2}` is missing a leading emoji prefix.",
+                f"Prefix `{h2}` with a matching emoji (e.g., `## 🏷️ {h2_text}`).",
+                DOC_REPO,
+                line=ln,
+            )
+
+    if any(h == "## 📦 Installation" for h in h2_lines):
+        for req_h3 in ("### HACS (Recommended)", "### Manual Install"):
+            if req_h3 not in h3_lines:
+                report.add(
+                    "HACS-ORG-010",
+                    "ORG",
+                    "README.md",
+                    f"Installation section is missing canonical subheading `{req_h3}`.",
+                    f"Add or rename the subheading to exactly `{req_h3}`.",
+                    DOC_REPO,
+                )
 
 
 def _validate_sidebar_links(wdir: Path, report: RepoReport) -> None:

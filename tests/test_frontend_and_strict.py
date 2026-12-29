@@ -142,3 +142,45 @@ def test_shared_parent_wiki_links(tmp_path: Path, monkeypatch) -> None:
     org11 = [f for f in rep_bad.findings if f.rule_id == "HACS-ORG-011"]
     assert len(org11) == 1
     assert org11[0].file == "README.md"
+
+
+def test_strict_canonical_readme_headings_and_install_subheadings(tmp_path: Path) -> None:
+    repo = tmp_path / "readme-int"
+    int_dir = repo / "custom_components" / "readme_int"
+    int_dir.mkdir(parents=True)
+    (int_dir / "manifest.json").write_text(json.dumps({"domain": "readme_int", "version": "1.0.0"}), encoding="utf-8")
+
+    (repo / "README.md").write_text(
+        "# Readme Int\n\n"
+        "## 📖 Table of Contents\n\n"
+        "## ✨ Core Highlights\n\n"
+        "## 📦 Installation\n\n"
+        "### HACS (Recommended)\n\n"
+        "### Manual Installation\n\n"
+        "## 📘 Documentation & Wiki\n\n"
+        "## Services\n\n"
+        "## 🔧 Troubleshooting & Support\n\n"
+        "## 💬 Community & Project Links\n",
+        encoding="utf-8",
+    )
+    rep_bad = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT)
+    org10 = [f.message for f in rep_bad.findings if f.rule_id == "HACS-ORG-010"]
+    assert any("Documentation" in m for m in org10)
+    assert any("Manual Install" in m for m in org10)
+    assert any("leading emoji prefix" in m and "## Services" in m for m in org10)
+
+    (repo / "README.md").write_text(
+        "# Readme Int\n\n"
+        "## 📖 Table of Contents\n\n"
+        "## ✨ Core Highlights\n\n"
+        "## 📦 Installation\n\n"
+        "### HACS (Recommended)\n\n"
+        "### Manual Install\n\n"
+        "## 📘 Documentation\n\n"
+        "## 🏷️ Services\n\n"
+        "## 🔧 Troubleshooting & Support\n\n"
+        "## 💬 Community & Project Links\n",
+        encoding="utf-8",
+    )
+    rep_ok = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT)
+    assert not [f for f in rep_ok.findings if f.rule_id == "HACS-ORG-010"]
