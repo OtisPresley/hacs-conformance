@@ -1,7 +1,7 @@
 # HACS Conformance: Home Assistant & HACS Quality Gate
 
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-41BDF5?logo=home-assistant&logoColor=white&style=flat)](https://www.home-assistant.io/)
-[![HACS](https://img.shields.io/badge/HACS-6%20Categories-41BDF5.svg)](https://hacs.xyz)
+[![Validates HACS](https://img.shields.io/badge/Validates-6%20HACS%20Categories-41BDF5.svg)](https://hacs.xyz)
 [![License: MIT](https://img.shields.io/badge/License-MIT-e0b416.svg)](https://github.com/OtisPresley/hacs-conformance/blob/main/LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/OtisPresley/hacs-conformance/ci.yaml?branch=main&label=CI)](https://github.com/OtisPresley/hacs-conformance/actions/workflows/ci.yaml)
 [![Upstream Drift](https://img.shields.io/github/actions/workflow/status/OtisPresley/hacs-conformance/upstream-drift.yaml?branch=main&label=Upstream%20Drift)](https://github.com/OtisPresley/hacs-conformance/actions/workflows/upstream-drift.yaml)
