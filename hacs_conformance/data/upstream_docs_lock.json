@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-29T19:54:11.750464+00:00",
+  "generated_at": "2026-12-30T15:34:55.035727+00:00",
   "sources": {
     "home-assistant/contributors.home-assistant.io": {
       "branch": "main",
-      "tree_sha": "9c9d504172719da92ddce2847dbc22c54cf6d2a0",
+      "tree_sha": "003b55dbfd7f2b4749e7f34e83c67e2810376892",
       "truncated": false,
       "files": {
         "src/content/docs/frontend/architecture/components.md": "8791a7e082a6b3dc229da7f7e34cb3bd92a6debe",
@@ -332,7 +332,7 @@
     },
     "home-assistant/core": {
       "branch": "dev",
-      "tree_sha": "1826a342f85c375373490273db1593e217501d4b",
+      "tree_sha": "8873b73fbd7dc05be9c5d218b0f22a50e4a16d1b",
       "truncated": false,
       "files": {
         "packages/hassfest/hassfest/__init__.py": "c8c9aa9ef39637892d29b2279c6a47ce451229da",
@@ -361,7 +361,7 @@
         "script/hassfest/integration_categories.py": "6e12434b66a2a1d746fa0391973e094a3e5d230d",
         "script/hassfest/integration_connectivity.py": "56b9d392c315aa1c9b07556523d26c2e790f10b1",
         "script/hassfest/integration_info.py": "fffdc217295bffdf86aa378faf1b4f8da02b641f",
-        "script/hassfest/integration_type.py": "91666f7190cb980075b8258a151c9b78d1080eef",
+        "script/hassfest/integration_type.py": "73285d902174bfee2ef39f5b2b87b83e16155e03",
         "script/hassfest/labs.py": "aafc7cb2672d01bef47f8bd00f40a9667a371261",
         "script/hassfest/lorawan.py": "3e327fad2d4f1c715129bf1ba3bc37e263763095",
         "script/hassfest/manifest.py": "cbc55b09d0865d5e533e18397a7fb8a15415cd7f",
@@ -393,7 +393,7 @@
     },
     "hacs/default": {
       "branch": "master",
-      "tree_sha": "8e82abe8964431059568ea517c117ea7df210266",
+      "tree_sha": "5f793489265b0d2576d55797dcb7deb601df93dc",
       "truncated": false,
       "files": {
         ".github/workflows/checks.yml": "f7f02d5b9c09fc7d9b10df8a370166557114b92c",
