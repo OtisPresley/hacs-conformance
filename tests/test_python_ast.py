@@ -206,3 +206,51 @@ def test_config_schema_required_with_async_setup(tmp_path: Path) -> None:
     )
     rep_ok = scan_repository(repo_ok, profile=Profile.HACS)
     assert "HACS-IQS-008" not in {f.rule_id for f in rep_ok.findings}
+
+
+def test_dep046_device_registry_devices_and_dep047_device_info(tmp_path: Path) -> None:
+    """Prove HACS-DEP-046 and HACS-DEP-047 catch all deprecated forms and pass modern forms."""
+    bad = _setup_int(
+        tmp_path / "dep046_047_bad",
+        {
+            "__init__.py": (
+                "def broken(dev_reg, device_info):\n"
+                "    a = dict(getattr(dev_reg, 'devices', {}) or {})\n"
+                "    b = getattr(dev_reg, 'devices', {}).get('d1')\n"
+                "    c = dev_reg.devices['d1']\n"
+                "    raw_devs = dev_reg.devices\n"
+                "    if isinstance(raw_devs, dict):\n"
+                "        pass\n"
+                "    n = device_info.get('name')\n"
+                "    ks = device_info.keys()\n"
+                "    other(**device_info)\n"
+                "    return a, b, c, n, ks\n"
+            ),
+        },
+    )
+    rep_bad = scan_repository(bad, profile=Profile.HACS)
+    dep46 = [f for f in rep_bad.findings if f.rule_id == "HACS-DEP-046"]
+    dep47 = [f for f in rep_bad.findings if f.rule_id == "HACS-DEP-047"]
+    assert len(dep46) == 4, f"Expected 4 DEP-046 findings, got {dep46}"
+    assert len(dep47) == 3, f"Expected 3 DEP-047 findings, got {dep47}"
+
+    good = _setup_int(
+        tmp_path / "dep046_047_good",
+        {
+            "__init__.py": (
+                "def ok(dev_reg, device_info):\n"
+                "    d = dev_reg.async_get('d1')\n"
+                "    raw_devs = dev_reg.devices\n"
+                "    it = raw_devs.values() if type(raw_devs) is dict else raw_devs\n"
+                "    items = [x for x in it]\n"
+                "    n = device_info.name\n"
+                "    as_d = device_info.as_dict()\n"
+                "    return d, items, n, as_d\n"
+            ),
+        },
+    )
+    rep_good = scan_repository(good, profile=Profile.HACS)
+    good_ids = {f.rule_id for f in rep_good.findings}
+    assert "HACS-DEP-046" not in good_ids
+    assert "HACS-DEP-047" not in good_ids
+

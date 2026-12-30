@@ -299,8 +299,13 @@ RULE_GUIDANCE: dict[str, tuple[str, str, str]] = {
         "HA Blog — DeviceEntry config_entries Deprecation",
     ),
     "HACS-DEP-046": (
-        "Mapping methods on `device_registry.devices` (`.get()`, `.values()`, `.keys()`) are deprecated (removed HA 2027.9).",
+        "Mapping operations on `device_registry.devices` (`.get()`, `.values()`, `.keys()`, `.items()`, `dict(...)`, subscripting, `getattr(..., 'devices').*()`, `isinstance(..., dict)`) are deprecated (removed HA 2027.9).",
         "device = dev_reg.async_get(device_id)  # or iterate: for d in dev_reg.devices:",
+        "HA Blog — Device Registry Follow-Up Changes",
+    ),
+    "HACS-DEP-047": (
+        "Mapping methods (`.get()`, `.keys()`, `.items()`, `.values()`) and `**unpacking` on `DeviceInfo` are deprecated (removed HA 2027.12); `DeviceInfo` is a dataclass.",
+        "name = device_info.name  # or use device_info.as_dict()",
         "HA Blog — Device Registry Follow-Up Changes",
     ),
     # --- FE ---

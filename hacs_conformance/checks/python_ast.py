@@ -1257,6 +1257,37 @@ def _in_doc_or_comment_context(node: ast.AST, pmap: dict[ast.AST, ast.AST]) -> b
     return False
 
 
+def _is_getattr_devices(node: ast.AST) -> bool:
+    """Return True if node is `getattr(obj, 'devices', ...)`."""
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "getattr"
+        and len(node.args) >= 2
+        and isinstance(node.args[1], ast.Constant)
+        and node.args[1].value == "devices"
+    )
+
+
+def _is_dev_reg_devices_expr(node: ast.AST, dev_items_vars: set[str] | None = None) -> bool:
+    """Return True if node evaluates to a `device_registry.devices` mapping/container."""
+    if isinstance(node, ast.Attribute) and node.attr == "devices":
+        return True
+    if _is_getattr_devices(node):
+        return True
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) and node.values:
+        return any(_is_dev_reg_devices_expr(v, dev_items_vars) for v in node.values)
+    if dev_items_vars and isinstance(node, ast.Name) and node.id in dev_items_vars:
+        return True
+    return False
+
+
+def _is_device_info_name(name: str) -> bool:
+    """Return True for variable names clearly holding a HA DeviceInfo object."""
+    low = name.lower()
+    return low in ("device_info", "dev_info") or low.endswith(("_device_info", "_dev_info"))
+
+
 def _check_deprecations(
     rel_f: str,
     pf: Path,
@@ -1266,6 +1297,16 @@ def _check_deprecations(
     report: RepoReport,
 ) -> None:
     """Detect 2024-2027 Home Assistant API deprecations and removals."""
+    dev_items_vars: set[str] = set()
+    for _n in ast.walk(tree):
+        if isinstance(_n, ast.Assign) and _is_dev_reg_devices_expr(_n.value):
+            for _t in _n.targets:
+                if isinstance(_t, ast.Name):
+                    dev_items_vars.add(_t.id)
+        elif isinstance(_n, ast.AnnAssign) and _n.value is not None and _is_dev_reg_devices_expr(_n.value):
+            if isinstance(_n.target, ast.Name):
+                dev_items_vars.add(_n.target.id)
+
     for node in ast.walk(tree):
         # Decorator checks
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -1677,13 +1718,27 @@ def _check_deprecations(
                     "https://developers.home-assistant.io/blog/2026/09/15/device-entry-config-entries-deprecation",
                     line=node.lineno,
                 )
-            elif node.attr in ("values", "keys", "items", "get") and isinstance(node.value, ast.Attribute) and node.value.attr == "devices":
+            elif node.attr in ("values", "keys", "items", "get") and _is_dev_reg_devices_expr(node.value):
                 report.add(
                     "HACS-DEP-046",
                     "DEP",
                     rel_f,
                     f"`device_registry.devices.{node.attr}()` mapping access is deprecated (removed HA 2027.9).",
                     "Use `device_registry.async_get(device_id)` or iterate `for d in device_registry.devices:`.",
+                    DOC_DEV_REG_FOLLOW,
+                    line=node.lineno,
+                )
+            elif (
+                node.attr in ("get", "keys", "items", "values")
+                and isinstance(node.value, ast.Name)
+                and _is_device_info_name(node.value.id)
+            ):
+                report.add(
+                    "HACS-DEP-047",
+                    "DEP",
+                    rel_f,
+                    f"`DeviceInfo.{node.attr}()` mapping access is deprecated (removed HA 2027.12); `DeviceInfo` is a dataclass.",
+                    "Read dataclass attributes directly (e.g. `device_info.identifiers`, `device_info.name`) or call `device_info.as_dict()`.",
                     DOC_DEV_REG_FOLLOW,
                     line=node.lineno,
                 )
@@ -1698,17 +1753,79 @@ def _check_deprecations(
                     line=node.lineno,
                 )
 
-        # Dict-style DeviceInfo["via_device"] subscript check
-        if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and node.slice.value == "via_device":
-            report.add(
-                "HACS-DEP-043",
-                "DEP",
-                rel_f,
-                '`DeviceInfo["via_device"]` is deprecated (removed HA 2027.8).',
-                'Use `via_device_id` with `dr.async_get_device_id_by_identifier(...)`.',
-                DOC_DEV_REG_2026,
-                line=node.lineno,
-            )
+        # Call-level DeviceRegistry.devices & DeviceInfo checks
+        if isinstance(node, ast.Call):
+            if (
+                isinstance(node.func, ast.Name)
+                and node.func.id == "dict"
+                and node.args
+                and _is_dev_reg_devices_expr(node.args[0], dev_items_vars)
+            ):
+                report.add(
+                    "HACS-DEP-046",
+                    "DEP",
+                    rel_f,
+                    "`dict(device_registry.devices)` mapping conversion is deprecated (removed HA 2027.9).",
+                    "Use `device_registry.async_get(device_id)` for lookups or iterate `for d in device_registry.devices:`.",
+                    DOC_DEV_REG_FOLLOW,
+                    line=node.lineno,
+                )
+            elif (
+                isinstance(node.func, ast.Name)
+                and node.func.id == "isinstance"
+                and len(node.args) == 2
+                and _is_dev_reg_devices_expr(node.args[0], dev_items_vars)
+                and (
+                    (isinstance(node.args[1], ast.Name) and node.args[1].id == "dict")
+                    or (
+                        isinstance(node.args[1], ast.Tuple)
+                        and any(isinstance(el, ast.Name) and el.id == "dict" for el in node.args[1].elts)
+                    )
+                )
+            ):
+                report.add(
+                    "HACS-DEP-046",
+                    "DEP",
+                    rel_f,
+                    "`isinstance(device_registry.devices, dict)` treats `DeviceRegistryItems` as a mapping (deprecated, removed HA 2027.9).",
+                    "Use `device_registry.async_get(device_id)`, iterate `for d in device_registry.devices:`, or check `type(raw_devs) is dict` for test stubs.",
+                    DOC_DEV_REG_FOLLOW,
+                    line=node.lineno,
+                )
+            for kw in node.keywords:
+                if kw.arg is None and isinstance(kw.value, ast.Name) and _is_device_info_name(kw.value.id):
+                    report.add(
+                        "HACS-DEP-047",
+                        "DEP",
+                        rel_f,
+                        f"Unpacking `**{kw.value.id}` treats `DeviceInfo` as a mapping (deprecated, removed HA 2027.12).",
+                        "Use `**device_info.as_dict()` or pass explicit keyword arguments.",
+                        DOC_DEV_REG_FOLLOW,
+                        line=node.lineno,
+                    )
+
+        # Subscript checks: DeviceInfo["via_device"] and device_registry.devices[key]
+        if isinstance(node, ast.Subscript):
+            if _is_dev_reg_devices_expr(node.value):
+                report.add(
+                    "HACS-DEP-046",
+                    "DEP",
+                    rel_f,
+                    "`device_registry.devices[...]` mapping subscript is deprecated (removed HA 2027.9).",
+                    "Use `device_registry.async_get(device_id)` for lookups.",
+                    DOC_DEV_REG_FOLLOW,
+                    line=node.lineno,
+                )
+            if isinstance(node.slice, ast.Constant) and node.slice.value == "via_device":
+                report.add(
+                    "HACS-DEP-043",
+                    "DEP",
+                    rel_f,
+                    '`DeviceInfo["via_device"]` is deprecated (removed HA 2027.8).',
+                    'Use `via_device_id` with `dr.async_get_device_id_by_identifier(...)`.',
+                    DOC_DEV_REG_2026,
+                    line=node.lineno,
+                )
 
         # MICRO SIGN \u00b5 inside string literals (skip comments/docstrings)
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and "\u00b5" in node.value:
