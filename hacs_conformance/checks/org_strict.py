@@ -32,6 +32,7 @@ SEMANTIC_H2_GROUPS: dict[str, frozenset[str]] = {
     "requirements": frozenset({"requirements", "prerequisites"}),
     "installation": frozenset({"installation", "install", "getting started"}),
     "documentation": frozenset({"documentation", "documentation & wiki", "docs", "wiki"}),
+    "lovelace_card": frozenset({"companion lovelace card", "lovelace card", "companion card", "studio ui", "studio ui & lovelace card"}),
     "services": frozenset({"services", "services reference", "service reference"}),
     "troubleshooting": frozenset({"troubleshooting", "troubleshooting & support", "support"}),
     "community": frozenset({"community & project links", "community", "project links"}),
@@ -41,6 +42,31 @@ SEMANTIC_H3_GROUPS: dict[str, frozenset[str]] = {
     "hacs_install": frozenset({"hacs (recommended)", "hacs", "install via hacs"}),
     "manual_install": frozenset({"manual install", "manual installation", "manual"}),
 }
+
+CORE_H2_GROUPS: tuple[str, ...] = (
+    "toc",
+    "highlights",
+    "requirements",
+    "installation",
+    "documentation",
+    "troubleshooting",
+    "community",
+)
+
+BADGE_CATEGORY_PATTERNS: tuple[tuple[str, re.Pattern[str], bool], ...] = (
+    ("home_assistant", re.compile(r"home-assistant|Home%20Assistant", re.I), False),
+    ("hacs", re.compile(r"badge/HACS-"), False),
+    ("analytics", re.compile(r"analytics\.home-assistant\.io/custom_integrations\.json"), True),
+    ("license", re.compile(r"badge/License-"), False),
+    ("ci", re.compile(r"actions/workflow/status/"), False),
+)
+
+SUPPORT_FOOTER_RE = re.compile(
+    r"github\.com/sponsors/|buymeacoffee\.com/|paypal\.me/|ko-fi\.com/",
+    re.I,
+)
+MD_IMAGE_RE = re.compile(r"""!\[[^\]]*\]\(\s*([^)\s]+)(?:\s+["'][^"']*["'])?\s*\)""")
+HTML_IMAGE_RE = re.compile(r"""<img\b[^>]*\bsrc=["']([^"']+)["']""", re.I)
 
 VERSION_CONST_RE = re.compile(r"""^(?:INTEGRATION_VERSION|CARD_VERSION)\s*=\s*["']([^"']+)["']""", re.MULTILINE)
 CHANGELOG_VER_RE = re.compile(r"""^##\s+\[?v?(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?)\]?""", re.MULTILINE)
@@ -430,6 +456,36 @@ def _check_readme_uniformity(repo_path: Path, manifest: dict[str, Any], report: 
             DOC_REPO,
         )
 
+    # Verify relative local image references in README.md resolve to files inside the repo.
+    in_img_fence = False
+    repo_real = repo_path.resolve()
+    for idx, line in enumerate(lines, start=1):
+        if line.lstrip().startswith("```"):
+            in_img_fence = not in_img_fence
+            continue
+        if in_img_fence:
+            continue
+        img_targets = [m.group(1) for m in MD_IMAGE_RE.finditer(line)] + [
+            m.group(1) for m in HTML_IMAGE_RE.finditer(line)
+        ]
+        for raw_target in img_targets:
+            if raw_target.startswith(("http://", "https://", "data:", "#", "//")):
+                continue
+            clean_target = raw_target.split("?", 1)[0].split("#", 1)[0].lstrip("/")
+            if not clean_target:
+                continue
+            candidate = (repo_path / clean_target).resolve()
+            if (repo_real not in candidate.parents and candidate != repo_real) or not candidate.is_file():
+                report.add(
+                    "HACS-ORG-009",
+                    "ORG",
+                    "README.md",
+                    f"Broken local README image reference `{raw_target}` (file not found).",
+                    f"Add `{clean_target}` or update the image link in `README.md`.",
+                    DOC_REPO,
+                    line=idx,
+                )
+
     # Badge integrity checks.
     for idx, line in enumerate(lines[:30], start=1):
         if "badge/nse-" in line:
@@ -637,16 +693,27 @@ def check_cross_repo_consistency(suite: SuiteReport) -> None:
     if len(suite.repos) < 2:
         return
 
-    # Collect README headings and emoji style per repo.
+    # Collect README headings, emoji style, H1 suffix, badges, sections, and support footer per repo.
     repo_styles: list[tuple[RepoReport, str]] = []
     h2_groups: dict[str, list[tuple[RepoReport, int, str]]] = {}
     h3_groups: dict[str, list[tuple[RepoReport, int, str]]] = {}
+    readme_repos: list[tuple[RepoReport, str, list[str]]] = []
+    integ_h1_suffixes: list[tuple[RepoReport, str]] = []
+    repo_h2_group_sets: dict[str, set[str]] = {}
 
     for report in suite.repos:
         readme = report.repo_path / "README.md"
         if not readme.is_file():
             continue
-        headings, _, _ = _parse_readme_headings(read_text_safe(readme))
+        r_text = read_text_safe(readme)
+        r_lines = r_text.splitlines()
+        readme_repos.append((report, r_text, r_lines))
+
+        headings, _, _ = _parse_readme_headings(r_text)
+        h1s = [(ln, ht) for ln, lvl, ht in headings if lvl == "#" and ht]
+        if report.category == Category.INTEGRATION and h1s and ": " in h1s[0][1]:
+            integ_h1_suffixes.append((report, h1s[0][1].split(": ", 1)[1].strip()))
+
         h2s = [(ln, ht) for ln, lvl, ht in headings if lvl == "##" and ht]
         h3s = [(ln, ht) for ln, lvl, ht in headings if lvl == "###" and ht]
 
@@ -657,12 +724,15 @@ def check_cross_repo_consistency(suite: SuiteReport) -> None:
             elif emoji_count == 0:
                 repo_styles.append((report, "plain"))
 
+        present_groups: set[str] = set()
         for ln, ht in h2s:
             norm = _strip_leading_emoji(ht).lower()
             for group, aliases in SEMANTIC_H2_GROUPS.items():
                 if norm in aliases:
                     h2_groups.setdefault(group, []).append((report, ln, f"## {ht}"))
+                    present_groups.add(group)
                     break
+        repo_h2_group_sets[report.repo_name] = present_groups
 
         for ln, ht in h3s:
             norm = _strip_leading_emoji(ht).lower()
@@ -706,6 +776,84 @@ def check_cross_repo_consistency(suite: SuiteReport) -> None:
                         f"Rename `{heading}` to `{majority_heading}` for cross-repository consistency.",
                         DOC_REPO,
                         line=ln,
+                        severity=Severity.WARNING,
+                    )
+
+    # 2b. Cross-repo H1 title suffix consistency across integration repos.
+    integ_readme_repos = [(r, txt, lns) for r, txt, lns in readme_repos if r.category == Category.INTEGRATION]
+    if len(integ_h1_suffixes) >= 2:
+        suf_counts = Counter(suf for _, suf in integ_h1_suffixes)
+        maj_suffix, maj_count = sorted(suf_counts.items(), key=lambda kv: (-kv[1], kv[0]))[0]
+        if maj_count >= 2 and maj_count >= (len(integ_readme_repos) / 2):
+            for report, _txt, lns in integ_readme_repos:
+                first_h1 = next((line[2:].strip() for line in lns if line.startswith("# ")), "")
+                if not first_h1.endswith(f": {maj_suffix}"):
+                    report.add(
+                        "HACS-ORG-010",
+                        "ORG",
+                        "README.md",
+                        f"H1 title `{first_h1}` lacks the `: {maj_suffix}` suffix used by sibling repositories.",
+                        f"Update the H1 title to end with `: {maj_suffix}` for brand consistency.",
+                        DOC_REPO,
+                        line=1,
+                        severity=Severity.WARNING,
+                    )
+
+    # 2c. Cross-repo top badge header consistency (top 25 lines).
+    for badge_name, pattern, integ_only in BADGE_CATEGORY_PATTERNS:
+        eligible = integ_readme_repos if integ_only else readme_repos
+        if len(eligible) < 2:
+            continue
+        has_badge = [(r, bool(pattern.search("\n".join(lns[:25])))) for r, _txt, lns in eligible]
+        present_count = sum(1 for _, ok in has_badge if ok)
+        if present_count >= 2 and present_count >= (len(eligible) / 2) and present_count < len(eligible):
+            for report, ok in has_badge:
+                if not ok:
+                    report.add(
+                        "HACS-ORG-010",
+                        "ORG",
+                        "README.md",
+                        f"README top badge header is missing the `{badge_name}` badge used by sibling repositories.",
+                        f"Add the `{badge_name}` badge to the top of `README.md` to match sibling repositories.",
+                        DOC_REPO,
+                        line=1,
+                        severity=Severity.WARNING,
+                    )
+
+    # 2d. Cross-repo core section presence consistency across integration repos.
+    if len(integ_readme_repos) >= 2:
+        for group in CORE_H2_GROUPS:
+            entries = h2_groups.get(group, [])
+            integ_entries = [e for e in entries if e[0].category == Category.INTEGRATION]
+            present_repos = {e[0].repo_name for e in integ_entries}
+            if len(present_repos) >= 2 and len(present_repos) >= (len(integ_readme_repos) / 2) and len(present_repos) < len(integ_readme_repos):
+                maj_heading = _pick_majority(Counter(h for _, _, h in integ_entries))
+                for report, _txt, _lns in integ_readme_repos:
+                    if group not in repo_h2_group_sets.get(report.repo_name, set()):
+                        report.add(
+                            "HACS-ORG-010",
+                            "ORG",
+                            "README.md",
+                            f"README is missing core section `{maj_heading}` present in sibling repositories.",
+                            f"Add `{maj_heading}` to `README.md` for consistent documentation structure.",
+                            DOC_REPO,
+                            severity=Severity.WARNING,
+                        )
+
+    # 2e. Cross-repo support / sponsor footer consistency (bottom 25 lines).
+    if len(readme_repos) >= 2:
+        has_footer = [(r, bool(SUPPORT_FOOTER_RE.search("\n".join(lns[-25:])))) for r, _txt, lns in readme_repos]
+        footer_count = sum(1 for _, ok in has_footer if ok)
+        if footer_count >= 2 and footer_count >= (len(readme_repos) / 2) and footer_count < len(readme_repos):
+            for report, ok in has_footer:
+                if not ok:
+                    report.add(
+                        "HACS-ORG-010",
+                        "ORG",
+                        "README.md",
+                        "README is missing the support/sponsor footer used by sibling repositories.",
+                        "Add the consistent support/sponsor badge footer at the bottom of `README.md`.",
+                        DOC_REPO,
                         severity=Severity.WARNING,
                     )
 

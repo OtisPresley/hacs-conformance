@@ -284,6 +284,95 @@ def test_cli_warnings_do_not_fail_unless_flag_set(tmp_path: Path) -> None:
     assert cli.main([str(repo), "--profile", "strict", "--fail-on-warnings"]) == 1
 
 
+def test_readme_local_image_validation(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    repo = _make_min_repo(
+        tmp_path / "img-demo",
+        "img_demo",
+        "# Img Demo\n\n"
+        "![Good](docs/ok.png)\n"
+        '<img width="500" src="docs/ok.png?v=1" />\n'
+        "![Remote](https://example.com/pic.png)\n"
+        "![Missing](docs/missing.png)\n"
+        '<img src="docs/missing-html.png" />\n'
+        "```md\n"
+        "![Ignored](docs/in-fence.png)\n"
+        "```\n",
+    )
+    (repo / "docs").mkdir()
+    (repo / "docs" / "ok.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    rep = scan_repository(repo, category=Category.INTEGRATION, profile=Profile.STRICT)
+    org09 = [f.message for f in rep.findings if f.rule_id == "HACS-ORG-009"]
+    assert len(org09) == 2
+    assert any("docs/missing.png" in m for m in org09)
+    assert any("docs/missing-html.png" in m for m in org09)
+
+
+def test_cross_repo_branding_h1_badges_sections_and_footer(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    aligned = (
+        "# {title}: Home Assistant Custom Integration\n\n"
+        "[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-41BDF5)](https://www.home-assistant.io/)\n"
+        "[![HACS Badge](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://hacs.xyz)\n"
+        "[![HA installs](https://img.shields.io/badge/dynamic/json?url=https://analytics.home-assistant.io/custom_integrations.json&query=$.{dom}.total)](x)\n"
+        "[![License: MIT](https://img.shields.io/badge/License-MIT-e0b416.svg)](LICENSE)\n"
+        "[![CI](https://img.shields.io/github/actions/workflow/status/o/{repo}/ci.yaml?branch=main)](x)\n\n"
+        "## 📖 Table of Contents\n\n"
+        "## ✨ Core Highlights\n\n"
+        "## 🛠️ Requirements\n\n"
+        "## 📦 Installation\n\n"
+        "## 📘 Documentation\n\n"
+        "## 🔧 Troubleshooting & Support\n\n"
+        "## 💬 Community & Project Links\n\n"
+        "[![GitHub Sponsors](https://img.shields.io/badge/Sponsor-GitHub-ea4aaa)](https://github.com/sponsors/o)\n"
+    )
+    r1 = _make_min_repo(tmp_path / "brand-a", "brand_a", aligned.format(title="A", dom="brand_a", repo="brand-a"))
+    r2 = _make_min_repo(tmp_path / "brand-b", "brand_b", aligned.format(title="B", dom="brand_b", repo="brand-b"))
+    r3 = _make_min_repo(
+        tmp_path / "brand-c",
+        "brand_c",
+        "# C\n\n## ✨ Core Highlights\n\n## 📦 Installation\n",
+    )
+
+    # Single repo scan should NOT trigger cross-repo branding warnings.
+    solo = scan_repository(r3, category=Category.INTEGRATION, profile=Profile.STRICT)
+    assert not [f for f in solo.findings if f.rule_id == "HACS-ORG-010"]
+
+    # Aligned majority passes with zero ORG-010 warnings.
+    clean_suite = SuiteReport(
+        profile=Profile.STRICT,
+        repos=[
+            scan_repository(r1, category=Category.INTEGRATION, profile=Profile.STRICT),
+            scan_repository(r2, category=Category.INTEGRATION, profile=Profile.STRICT),
+        ],
+    )
+    check_cross_repo_consistency(clean_suite)
+    for rep in clean_suite.repos:
+        assert not [f for f in rep.findings if f.rule_id == "HACS-ORG-010"]
+
+    # Outlier repo triggers H1 suffix, top badges, missing core sections, and support footer.
+    drift_suite = SuiteReport(
+        profile=Profile.STRICT,
+        repos=[
+            scan_repository(r1, category=Category.INTEGRATION, profile=Profile.STRICT),
+            scan_repository(r2, category=Category.INTEGRATION, profile=Profile.STRICT),
+            scan_repository(r3, category=Category.INTEGRATION, profile=Profile.STRICT),
+        ],
+    )
+    check_cross_repo_consistency(drift_suite)
+    msgs = [f.message for f in drift_suite.repos[2].findings if f.rule_id == "HACS-ORG-010"]
+    assert any("Home Assistant Custom Integration" in m for m in msgs)
+    assert any("`home_assistant` badge" in m for m in msgs)
+    assert any("`hacs` badge" in m for m in msgs)
+    assert any("`analytics` badge" in m for m in msgs)
+    assert any("`license` badge" in m for m in msgs)
+    assert any("`ci` badge" in m for m in msgs)
+    assert any("missing core section `## 📖 Table of Contents`" in m for m in msgs)
+    assert any("missing core section `## 🛠️ Requirements`" in m for m in msgs)
+    assert any("support/sponsor footer" in m for m in msgs)
+    assert all(f.severity == Severity.WARNING for f in drift_suite.repos[2].findings if f.rule_id == "HACS-ORG-010")
+
+
 def test_upstream_drift_missing_lockfile(tmp_path: Path) -> None:
     has_drift, diffs = check_upstream_drift(tmp_path / "missing.json")
     assert has_drift is True

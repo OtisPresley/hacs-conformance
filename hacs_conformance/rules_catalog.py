@@ -366,13 +366,13 @@ RULE_GUIDANCE: dict[str, tuple[str, str, str]] = {
         "README Badge Standard",
     ),
     "HACS-ORG-009": (
-        "Broken Table of Contents anchor links or unclosed fenced code blocks break navigation and rendering on GitHub and in HACS.",
-        "# Match every (#anchor) link to its exact GitHub-slugified heading and close all ``` blocks",
+        "Broken Table of Contents anchor links, missing local image references, or unclosed fenced code blocks break navigation and rendering on GitHub and in HACS.",
+        "# Match every (#anchor) link to its exact heading, ensure local README images exist, and close all ``` blocks",
         "README Formatting Standard",
     ),
     "HACS-ORG-010": (
-        "Keeping heading styles (emoji vs. plain) and like-section naming consistent within each README — and across sibling repositories when scanning 2+ repos together — gives readers a predictable experience without imposing one author's naming scheme on single-repo projects.",
-        "# Within one README: use all emoji-prefixed OR all plain `##` headings, with no duplicates.\n# Across multiple repos: align like sections (e.g., Documentation, Installation, Manual Install) to your majority style.",
+        "Keeping heading styles (emoji vs. plain), H1 suffixes, top badges, core sections, like-section naming, and support footers consistent within each README — and across sibling repositories when scanning 2+ repos together — gives readers a predictable experience without imposing one author's branding on single-repo projects.",
+        "# Within one README: use all emoji-prefixed OR all plain `##` headings, with no duplicates.\n# Across multiple repos: align H1 suffix, badge row, core sections, section naming, and support footer to your majority style.",
         "README Consistency Standard",
     ),
     "HACS-ORG-011": (
