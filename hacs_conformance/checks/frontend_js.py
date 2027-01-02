@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from ..models import Category, RepoReport
+from ..models import Category, RepoReport, Severity
 from ..utils import find_integration_dir, get_git_remote_slug, read_text_safe, rel_path
 
 DOC_FE_SEC = "https://contributors.home-assistant.io/security/guides/frontend/"
@@ -48,6 +48,9 @@ VAR_DECL_RE = re.compile(r"""(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\
 
 BRANDS_URL_RE = re.compile(r"""https://brands\.home-assistant\.io/""")
 DOCS_URL_RE = re.compile(r"""documentationURL\s*:\s*["']https://github\.com/([^/"']+)/([^/"'#?]+)""")
+FULL_ENTITY_REGISTRY_LIST_RE = re.compile(
+    r"""["'`]config/entity_registry/list["'`]|["'`]extendedEntities["'`]|\bextendedEntitiesContext\b"""
+)
 DEPRECATED_ELEMENTS: tuple[tuple[re.Pattern[str], str, str, str], ...] = (
     (
         re.compile(r"""<ha-textfield\b|<ha-outlined-text-field\b"""),
@@ -383,6 +386,18 @@ def run(repo_path: Path, category: Category, report: RepoReport) -> None:
                         url,
                         line=idx,
                     )
+
+            if FULL_ENTITY_REGISTRY_LIST_RE.search(line):
+                report.add(
+                    "HACS-FE-029",
+                    "FE",
+                    rel_f,
+                    "Avoid `config/entity_registry/list` and `extendedEntities` in custom cards (downloads/parses the entire entity registry, including disabled entities).",
+                    "Use `hass.entities` (or `entities` context) for display fields, and `config/entity_registry/get_entries` or `config/entity_registry/subscribe_entries` (HA 2027.1+) for specific entity IDs/domains.",
+                    f"{DOC_FE_CARD}#find-entities-and-devices",
+                    line=idx,
+                    severity=Severity.WARNING,
+                )
 
         # 2. Expiring media_source URL persisted in card config.
         if "media_source/resolve_media" in text and "config-changed" in text:

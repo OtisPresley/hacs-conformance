@@ -324,6 +324,11 @@ RULE_GUIDANCE: dict[str, tuple[str, str, str]] = {
         "// Fetch token via WS `brands/access_token`, then load `/api/brands/integration/${domain}/icon.png?token=${token}`",
         "HA Blog — Brands Proxy API",
     ),
+    "HACS-FE-029": (
+        "Fetching `config/entity_registry/list` or consuming `extendedEntities` in a custom card downloads and parses every registry entry (including disabled ones) on top of what the dashboard already loaded in `hass.entities`.",
+        "const entityIds = Object.values(hass.entities).filter((e) => e.device_id === deviceId).map((e) => e.entity_id);\nconst entries = await hass.callWS({ type: 'config/entity_registry/get_entries', entity_ids: entityIds });",
+        "HA Frontend Custom Card Guide — Find Entities and Devices",
+    ),
     # --- ORG ---
     "HACS-ORG-001": (
         "Keeping both `strings.json` and `translations/en.json` creates drift; custom integrations only use `translations/`.",

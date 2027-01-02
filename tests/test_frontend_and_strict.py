@@ -61,6 +61,54 @@ class SafeCard {
     assert not [f for f in report.findings if f.rule_id == "HACS-FE-005"]
 
 
+def test_frontend_full_entity_registry_list_and_extended_entities(tmp_path: Path) -> None:
+    bad_dir = tmp_path / "bad" / "custom_components" / "ui_bad" / "frontend"
+    bad_dir.mkdir(parents=True)
+    (bad_dir / "card.js").write_text(
+        """
+class BadCard {
+  async load(hass) {
+    const all = await hass.callWS({ type: "config/entity_registry/list" });
+    const event = new CustomEvent("context-request");
+    event.context = "extendedEntities";
+    return [all, extendedEntitiesContext];
+  }
+}
+""",
+        encoding="utf-8",
+    )
+    bad_report = scan_repository(tmp_path / "bad", category=Category.INTEGRATION, profile=Profile.HACS)
+    fe029_bad = [f for f in bad_report.findings if f.rule_id == "HACS-FE-029"]
+    assert len(fe029_bad) == 3
+    assert all(f.severity == Severity.WARNING for f in fe029_bad)
+
+    good_dir = tmp_path / "good" / "custom_components" / "ui_good" / "frontend"
+    good_dir.mkdir(parents=True)
+    (good_dir / "card.js").write_text(
+        """
+// Avoid config/entity_registry/list and extendedEntities in custom cards.
+class GoodCard {
+  async load(hass, deviceId) {
+    const entityIds = Object.values(hass.entities)
+      .filter((entity) => entity.device_id === deviceId)
+      .map((entity) => entity.entity_id);
+    const display = await hass.callWS({ type: "config/entity_registry/list_for_display" });
+    const extendedEntities = await hass.callWS({
+      type: "config/entity_registry/get_entries",
+      entity_ids: entityIds,
+    });
+    const event = new CustomEvent("context-request");
+    event.context = "entities";
+    return [display, extendedEntities];
+  }
+}
+""",
+        encoding="utf-8",
+    )
+    good_report = scan_repository(tmp_path / "good", category=Category.INTEGRATION, profile=Profile.HACS)
+    assert not [f for f in good_report.findings if f.rule_id == "HACS-FE-029"]
+
+
 def test_strict_org_checks_detect_strings_badges_toc_and_mixed_style(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     int_dir = tmp_path / "custom_components" / "org_demo"

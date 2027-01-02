@@ -1,14 +1,14 @@
 {
-  "generated_at": "2026-12-30T15:34:55.035727+00:00",
+  "generated_at": "2027-01-02T00:27:55.216449+00:00",
   "sources": {
     "home-assistant/contributors.home-assistant.io": {
       "branch": "main",
-      "tree_sha": "003b55dbfd7f2b4749e7f34e83c67e2810376892",
+      "tree_sha": "77d53a2eac52c703f38b92c13d3593848af5a368",
       "truncated": false,
       "files": {
         "src/content/docs/frontend/architecture/components.md": "8791a7e082a6b3dc229da7f7e34cb3bd92a6debe",
         "src/content/docs/frontend/architecture/data.md": "e0e79adc884d360f0a3dfad034eee6386e67189f",
-        "src/content/docs/frontend/architecture/hass-and-contexts.md": "12ede71828aff0cef7d03333327d671ee7263b88",
+        "src/content/docs/frontend/architecture/hass-and-contexts.md": "d24da286cdba4f0152c78f18fb1491ed406d34f7",
         "src/content/docs/frontend/architecture/index.md": "807890322d89f3862343e242497af9ae25aac116",
         "src/content/docs/frontend/architecture/routing-and-panels.md": "345397f0d2887e27fca3af26b866060ca0df992a",
         "src/content/docs/frontend/architecture/theming.md": "aec85fcc9720f23abf746696169afa4697a56a09",
@@ -16,7 +16,7 @@
         "src/content/docs/frontend/custom-ui/badge.md": "bb020a03073060d3bdb82b991e69d086a923f9ee",
         "src/content/docs/frontend/custom-ui/card-editor.md": "0b36f3a5ac9d94f500196b76c7cbf0bb997d28e8",
         "src/content/docs/frontend/custom-ui/card-feature.md": "bf4137ca8ba8870e574835d46c05c0f44d82e011",
-        "src/content/docs/frontend/custom-ui/card.md": "f1b46d27ad1e9175975f3cbffdd1258b98eede16",
+        "src/content/docs/frontend/custom-ui/card.md": "9a90392f35eb7ff64008a05bf31e1badd84303d8",
         "src/content/docs/frontend/custom-ui/demo.mdx": "1c13cc2988fe5a59cf3b1e170a8594eb6e268a2a",
         "src/content/docs/frontend/custom-ui/index.md": "f83a8903625e1c707e72de027c667e076ba5cd76",
         "src/content/docs/frontend/custom-ui/panel.md": "bab22a95af7f5c9b77af3d8b022223b8060a72e1",
@@ -42,7 +42,7 @@
         "src/content/docs/frontend/reference/commands.md": "a05373d471e944b266429ce294595d8c2591194a",
         "src/content/docs/frontend/reference/external-auth.md": "6846f4099a9d68ed237991c4e7aeecdb2609684c",
         "src/content/docs/frontend/reference/external-bus.md": "8e711487e8c0669f2e472514ea56ba60734f5357",
-        "src/content/docs/frontend/reference/hass-object.md": "34587a246e95f6e22551c53fd48db87b9edb572b",
+        "src/content/docs/frontend/reference/hass-object.md": "02fdd588b173d3744f5009e39f186d579d54f78d",
         "src/content/docs/frontend/reference/index.md": "415ede14c3342a896d19c5a8b6ef7befb388532f",
         "src/content/docs/marketplace/first-contribution.md": "688f72e86e2f5a623f4d7520b0c92ba4f6339085",
         "src/content/docs/marketplace/guides/blueprints.md": "8bbff677ef7ec57bc90f2be710615c82322b88a3",
@@ -332,7 +332,7 @@
     },
     "home-assistant/core": {
       "branch": "dev",
-      "tree_sha": "8873b73fbd7dc05be9c5d218b0f22a50e4a16d1b",
+      "tree_sha": "0711578d64602bae329ea2f99713f9348ad742b2",
       "truncated": false,
       "files": {
         "packages/hassfest/hassfest/__init__.py": "c8c9aa9ef39637892d29b2279c6a47ce451229da",
@@ -393,7 +393,7 @@
     },
     "hacs/default": {
       "branch": "master",
-      "tree_sha": "5f793489265b0d2576d55797dcb7deb601df93dc",
+      "tree_sha": "072ab1bd65cad9347f2669aeb7ba922d2ecfbdaf",
       "truncated": false,
       "files": {
         ".github/workflows/checks.yml": "f7f02d5b9c09fc7d9b10df8a370166557114b92c",
